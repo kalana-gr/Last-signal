@@ -53,12 +53,20 @@ PrefabInstance:
       value: PF_Tree_CoconutPalm_Curved
       objectReference: {fileID: 0}
     - target: {fileID: 4742473837712756890, guid: 223e6f137a551fa44a52201cb080c7e1, type: 3}
+      propertyPath: m_FadeMode
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 4742473837712756890, guid: 223e6f137a551fa44a52201cb080c7e1, type: 3}
+      propertyPath: m_AnimateCrossFading
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 4742473837712756890, guid: 223e6f137a551fa44a52201cb080c7e1, type: 3}
       propertyPath: m_LODs.Array.data[0].screenRelativeHeight
-      value: 0.3
+      value: 0.28
       objectReference: {fileID: 0}
     - target: {fileID: 4742473837712756890, guid: 223e6f137a551fa44a52201cb080c7e1, type: 3}
       propertyPath: m_LODs.Array.data[1].screenRelativeHeight
-      value: 0.05
+      value: 0.025
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -92,7 +100,7 @@ CapsuleCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 2
-  m_Radius: 0.3
+  m_Radius: 0.28
   m_Height: 8
   m_Direction: 1
   m_Center: {x: 0, y: 4, z: 0}

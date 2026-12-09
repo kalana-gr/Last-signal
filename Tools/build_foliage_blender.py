@@ -178,39 +178,72 @@ def create_mesh_obj(name: str, col, mat, bm: bmesh.types.BMesh):
     return obj
 
 
-def build_coconut_palm(col_name: str, mats, height: float, bend: float, seed: int, sides_lod0: int = 8):
+def build_coconut_palm(col_name: str, mats, height: float, bend: float, seed: int, sides_lod0: int = 12):
     col = make_collection(col_name)
     rng = random.Random(seed)
     spine = []
     radii = []
-    segs = 8
+    segs = 12
     for i in range(segs + 1):
         t = i / segs
-        x = bend * (t * t)
-        y = 0.3 * bend * math.sin(t * math.pi)
+        x = bend * (t ** 1.65)
+        y = 0.28 * bend * math.sin(t * math.pi)
         z = t * height
-        r = 0.28 * (1.0 - 0.55 * t)
+        # Root bole swell at bottom, slender curved neck near crown
+        swell = 0.14 * math.exp(-t * 9.0)
+        r = 0.26 * (1.0 - 0.56 * t) + swell
         spine.append((x, y, z))
         radii.append(r)
 
     top_pos = Vector(spine[-1])
+    crown_shaft_base = top_pos - Vector((0.04 * bend, 0.0, 0.55))
 
-    for lod_idx, (sides, frond_segs, frond_count) in enumerate(((sides_lod0, 5, 13), (5, 2, 9))):
+    for lod_idx, (sides, frond_segs, frond_count) in enumerate(((sides_lod0, 7, 20), (6, 3, 11))):
         bm_trunk = bmesh.new()
-        build_curved_trunk_bmesh(bm_trunk, spine, radii, sides=sides, uv_scale_v=0.30, root_flares=(lod_idx == 0))
-        # Coconut cluster at crown
-        for ci in range(4 if lod_idx == 0 else 2):
-            ang = ci * (math.pi * 0.5)
-            c_off = top_pos + Vector((0.24 * math.cos(ang), 0.24 * math.sin(ang), -0.22))
-            bmesh.ops.create_icosphere(bm_trunk, subdivisions=1, radius=0.14, matrix=Matrix.Translation(c_off))
+        build_curved_trunk_bmesh(bm_trunk, spine, radii, sides=sides, uv_scale_v=0.35, root_flares=(lod_idx == 0))
+        # Fibrous crownshaft collar under fronds
+        collar_pts = [tuple(crown_shaft_base), tuple(top_pos + Vector((0.0, 0.0, 0.22)))]
+        build_curved_trunk_bmesh(bm_trunk, collar_pts, [0.18, 0.13], sides=sides, uv_scale_v=0.4)
+        # Hanging cluster of 6 coconuts in LOD0 (3 in LOD1)
+        coco_count = 6 if lod_idx == 0 else 3
+        for ci in range(coco_count):
+            ang = (2.0 * math.pi * ci) / coco_count + 0.35
+            r_off = 0.24 + (ci % 2) * 0.06
+            c_off = top_pos + Vector((r_off * math.cos(ang), r_off * math.sin(ang), -0.30 - (ci % 2) * 0.10))
+            bmesh.ops.create_icosphere(bm_trunk, subdivisions=1, radius=0.145, matrix=Matrix.Translation(c_off))
         create_mesh_obj(f"Trunk_LOD{lod_idx}", col, mats["Mat_PalmBark"], bm_trunk)
 
         bm_leaves = bmesh.new()
+        # 3 natural tiers of arching V-folded palm fronds:
+        # Tier 0: 4 upper erect shoots, Tier 1: 8 mid sweeping fronds, Tier 2: remainder lower drooping fronds
         for fi in range(frond_count):
-            yaw = (2.0 * math.pi * fi) / frond_count + rng.uniform(-0.12, 0.12)
-            pitch = math.radians(rng.uniform(-12.0, 26.0))
-            f_len = rng.uniform(3.2, 4.3)
-            add_curved_frond_card(bm_leaves, top_pos, yaw, pitch, f_len, 1.55, droop=1.45, segs_l=frond_segs)
+            tier = 0 if fi < max(3, frond_count // 5) else (1 if fi < max(8, (frond_count * 3) // 5) else 2)
+            yaw = (2.0 * math.pi * fi) / frond_count + tier * 0.38 + rng.uniform(-0.14, 0.14)
+            if tier == 0:
+                pitch = math.radians(rng.uniform(28.0, 44.0))
+                f_len = rng.uniform(2.9, 3.6)
+                droop = 0.95
+                z_off = 0.16
+            elif tier == 1:
+                pitch = math.radians(rng.uniform(8.0, 22.0))
+                f_len = rng.uniform(3.7, 4.6)
+                droop = 1.65
+                z_off = 0.06
+            else:
+                pitch = math.radians(rng.uniform(-16.0, -2.0))
+                f_len = rng.uniform(3.5, 4.4)
+                droop = 2.05
+                z_off = -0.08
+            add_curved_frond_card(
+                bm_leaves,
+                top_pos + Vector((0.0, 0.0, z_off)),
+                yaw,
+                pitch,
+                f_len,
+                rng.uniform(1.48, 1.72),
+                droop=droop,
+                segs_l=frond_segs,
+            )
         create_mesh_obj(f"Fronds_LOD{lod_idx}", col, mats["Mat_PalmFrond"], bm_leaves)
 
 
@@ -304,8 +337,8 @@ def main():
     reset_scene()
     mats = ensure_foliage_materials()
 
-    build_coconut_palm("01_CoconutPalm_Tall", mats, height=13.5, bend=1.1, seed=101)
-    build_coconut_palm("02_CoconutPalm_Curved", mats, height=11.0, bend=2.8, seed=202)
+    build_coconut_palm("01_CoconutPalm_Tall", mats, height=14.0, bend=1.4, seed=101)
+    build_coconut_palm("02_CoconutPalm_Curved", mats, height=11.5, bend=3.6, seed=202)
     build_jungle_canopy_tree("03_JungleCanopy_A", mats, height=15.0, crown_spread=5.2, seed=303)
     build_jungle_canopy_tree("04_JungleCanopy_B", mats, height=18.5, crown_spread=6.6, seed=404)
     build_fern(mats)

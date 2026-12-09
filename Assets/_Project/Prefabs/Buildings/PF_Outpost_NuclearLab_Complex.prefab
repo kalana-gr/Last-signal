@@ -75,6 +75,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3334730953156714497}
   - component: {fileID: 8335928857664031689}
+  - component: {fileID: 9022989291591768847}
   m_Layer: 0
   m_Name: Light_Lab_BioGreen1
   m_TagString: Untagged
@@ -114,7 +115,7 @@ Light:
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
-    m_Type: 2
+    m_Type: 0
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 1
@@ -162,6 +163,20 @@ Light:
   m_LightUnit: 1
   m_LuxAtDistance: 1
   m_EnableSpotReflector: 1
+--- !u!114 &9022989291591768847
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 871573965836709360}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 356a24d84bf7f72478ab3ab4e1ebeb31, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LastSignal.World.DistanceLightCuller
+  cullDistance: 75
+  checkInterval: 0.25
 --- !u!1 &1312953832166372546
 GameObject:
   m_ObjectHideFlags: 0
@@ -172,6 +187,8 @@ GameObject:
   m_Component:
   - component: {fileID: 1810582441372918361}
   - component: {fileID: 6925723559653392775}
+  - component: {fileID: 7312877362611639284}
+  - component: {fileID: 8400453549240086451}
   m_Layer: 0
   m_Name: Light_Lab_ReactorAmber
   m_TagString: Untagged
@@ -259,6 +276,49 @@ Light:
   m_LightUnit: 1
   m_LuxAtDistance: 1
   m_EnableSpotReflector: 1
+--- !u!114 &7312877362611639284
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1312953832166372546}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
+  m_UsePipelineSettings: 1
+  m_AdditionalLightsShadowResolutionTier: 0
+  m_CustomShadowLayers: 0
+  m_LightCookieSize: {x: 1, y: 1}
+  m_LightCookieOffset: {x: 0, y: 0}
+  m_SoftShadowQuality: 0
+  m_RenderingLayersMask:
+    serializedVersion: 0
+    m_Bits: 1
+  m_ShadowRenderingLayersMask:
+    serializedVersion: 0
+    m_Bits: 1
+  m_Version: 4
+  m_LightLayerMask: 1
+  m_ShadowLayerMask: 1
+  m_RenderingLayers: 1
+  m_ShadowRenderingLayers: 1
+--- !u!114 &8400453549240086451
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1312953832166372546}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 356a24d84bf7f72478ab3ab4e1ebeb31, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LastSignal.World.DistanceLightCuller
+  cullDistance: 75
+  checkInterval: 0.25
 --- !u!1 &1400185007786839115
 GameObject:
   m_ObjectHideFlags: 0
@@ -5003,6 +5063,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3449246179768212512}
   - component: {fileID: 1787848822107699227}
+  - component: {fileID: 8246371621069612230}
   m_Layer: 0
   m_Name: Light_Lab_Control
   m_TagString: Untagged
@@ -5042,7 +5103,7 @@ Light:
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
-    m_Type: 2
+    m_Type: 0
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 1
@@ -5090,6 +5151,20 @@ Light:
   m_LightUnit: 1
   m_LuxAtDistance: 1
   m_EnableSpotReflector: 1
+--- !u!114 &8246371621069612230
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3013694284855574100}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 356a24d84bf7f72478ab3ab4e1ebeb31, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LastSignal.World.DistanceLightCuller
+  cullDistance: 75
+  checkInterval: 0.25
 --- !u!1 &3734151431177676728
 GameObject:
   m_ObjectHideFlags: 0
@@ -5100,6 +5175,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3471807253998474294}
   - component: {fileID: 3904891319931921902}
+  - component: {fileID: 6601088344846550932}
   m_Layer: 0
   m_Name: Light_Lab_ReactorGreen
   m_TagString: Untagged
@@ -5139,7 +5215,7 @@ Light:
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
-    m_Type: 2
+    m_Type: 0
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 1
@@ -5187,6 +5263,20 @@ Light:
   m_LightUnit: 1
   m_LuxAtDistance: 1
   m_EnableSpotReflector: 1
+--- !u!114 &6601088344846550932
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3734151431177676728}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 356a24d84bf7f72478ab3ab4e1ebeb31, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LastSignal.World.DistanceLightCuller
+  cullDistance: 75
+  checkInterval: 0.25
 --- !u!1 &4255848836114823118
 GameObject:
   m_ObjectHideFlags: 0
@@ -5236,6 +5326,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1075143422796100310}
   - component: {fileID: 2337205463303171940}
+  - component: {fileID: 2722705891880093205}
   m_Layer: 0
   m_Name: Light_Lab_Airlock
   m_TagString: Untagged
@@ -5275,7 +5366,7 @@ Light:
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
-    m_Type: 2
+    m_Type: 0
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 1
@@ -5323,6 +5414,20 @@ Light:
   m_LightUnit: 1
   m_LuxAtDistance: 1
   m_EnableSpotReflector: 1
+--- !u!114 &2722705891880093205
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4668226543906060556}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 356a24d84bf7f72478ab3ab4e1ebeb31, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LastSignal.World.DistanceLightCuller
+  cullDistance: 75
+  checkInterval: 0.25
 --- !u!1 &6894430686279033831
 GameObject:
   m_ObjectHideFlags: 0
@@ -5366,6 +5471,7 @@ GameObject:
   m_Component:
   - component: {fileID: 9003983303183007503}
   - component: {fileID: 9148617352782066316}
+  - component: {fileID: 1415678274448577388}
   m_Layer: 0
   m_Name: Light_Lab_BioGreen2
   m_TagString: Untagged
@@ -5405,7 +5511,7 @@ Light:
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
-    m_Type: 2
+    m_Type: 0
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 1
@@ -5453,6 +5559,20 @@ Light:
   m_LightUnit: 1
   m_LuxAtDistance: 1
   m_EnableSpotReflector: 1
+--- !u!114 &1415678274448577388
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8461359473754654936}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 356a24d84bf7f72478ab3ab4e1ebeb31, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LastSignal.World.DistanceLightCuller
+  cullDistance: 75
+  checkInterval: 0.25
 --- !u!1001 &7190564285662194023
 PrefabInstance:
   m_ObjectHideFlags: 0

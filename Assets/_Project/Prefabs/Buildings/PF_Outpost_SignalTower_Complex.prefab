@@ -148,6 +148,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6157236997384396801}
   - component: {fileID: 9134935550818254051}
+  - component: {fileID: 1979241410458765072}
   m_Layer: 0
   m_Name: Light_TowerShack
   m_TagString: Untagged
@@ -187,7 +188,7 @@ Light:
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
-    m_Type: 2
+    m_Type: 0
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 1
@@ -235,6 +236,20 @@ Light:
   m_LightUnit: 1
   m_LuxAtDistance: 1
   m_EnableSpotReflector: 1
+--- !u!114 &1979241410458765072
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4314418165687688387}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 356a24d84bf7f72478ab3ab4e1ebeb31, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LastSignal.World.DistanceLightCuller
+  cullDistance: 75
+  checkInterval: 0.25
 --- !u!1 &5375101215064763945
 GameObject:
   m_ObjectHideFlags: 0
@@ -284,7 +299,7 @@ Light:
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 0.5, y: 0.5}
   m_Shadows:
-    m_Type: 2
+    m_Type: 0
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 1

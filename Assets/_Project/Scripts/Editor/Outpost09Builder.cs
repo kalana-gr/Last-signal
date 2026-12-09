@@ -6,6 +6,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 
 namespace LastSignal.Editor
@@ -548,28 +549,28 @@ namespace LastSignal.Editor
             if (prefabName.Contains("Building1"))
             {
                 AddReflectionProbe(fxRoot.transform, "Probe_Bldg1", new Vector3(0f, 2.2f, 0f), new Vector3(18.5f, 4.2f, 14.5f));
-                AddInteriorLight(fxRoot.transform, "Light_B1_Lobby", new Vector3(-4.5f, 3.6f, -3.5f), new Color(0.79f, 0.90f, 0.96f), 2.2f, 14f);
-                AddInteriorLight(fxRoot.transform, "Light_B1_SecOffice", new Vector3(-4.5f, 3.6f, 3.5f), new Color(1.00f, 0.68f, 0.30f), 1.8f, 12f);
-                AddInteriorLight(fxRoot.transform, "Light_B1_Storage", new Vector3(4.5f, 3.6f, 3.5f), new Color(0.79f, 0.90f, 0.96f), 1.9f, 13f);
+                AddInteriorLight(fxRoot.transform, "Light_B1_Lobby", new Vector3(-4.5f, 3.6f, -3.5f), new Color(0.79f, 0.90f, 0.96f), 2.2f, 14f, castShadows: false, cullDistance: 75f);
+                AddInteriorLight(fxRoot.transform, "Light_B1_SecOffice", new Vector3(-4.5f, 3.6f, 3.5f), new Color(1.00f, 0.68f, 0.30f), 1.8f, 12f, castShadows: false, cullDistance: 75f);
+                AddInteriorLight(fxRoot.transform, "Light_B1_Storage", new Vector3(4.5f, 3.6f, 3.5f), new Color(0.79f, 0.90f, 0.96f), 1.9f, 13f, castShadows: false, cullDistance: 75f);
             }
             else if (prefabName.Contains("Building2"))
             {
                 AddReflectionProbe(fxRoot.transform, "Probe_Bldg2", new Vector3(0f, 2.5f, 0f), new Vector3(24.5f, 4.6f, 18.5f));
-                AddInteriorLight(fxRoot.transform, "Light_B2_OpsWest", new Vector3(-2.5f, 4.0f, 0f), new Color(0.78f, 0.89f, 0.96f), 2.6f, 16f);
-                AddInteriorLight(fxRoot.transform, "Light_B2_OpsEast", new Vector3(2.5f, 4.0f, 0f), new Color(1.00f, 0.65f, 0.28f), 2.0f, 14f);
-                AddInteriorLight(fxRoot.transform, "Light_B2_Director", new Vector3(8.5f, 4.0f, 6.0f), new Color(0.78f, 0.89f, 0.96f), 2.0f, 12f);
+                AddInteriorLight(fxRoot.transform, "Light_B2_OpsWest", new Vector3(-2.5f, 4.0f, 0f), new Color(0.78f, 0.89f, 0.96f), 2.6f, 16f, castShadows: true, cullDistance: 75f);
+                AddInteriorLight(fxRoot.transform, "Light_B2_OpsEast", new Vector3(2.5f, 4.0f, 0f), new Color(1.00f, 0.65f, 0.28f), 2.0f, 14f, castShadows: false, cullDistance: 75f);
+                AddInteriorLight(fxRoot.transform, "Light_B2_Director", new Vector3(8.5f, 4.0f, 6.0f), new Color(0.78f, 0.89f, 0.96f), 2.0f, 12f, castShadows: false, cullDistance: 75f);
             }
             else if (prefabName.Contains("NuclearLab"))
             {
                 AddReflectionProbe(fxRoot.transform, "Probe_Lab_Bio", new Vector3(-4f, 2.8f, 0f), new Vector3(14f, 5.2f, 32f));
                 AddReflectionProbe(fxRoot.transform, "Probe_Lab_Reactor", new Vector3(11f, 2.8f, -3.5f), new Vector3(21f, 5.2f, 26f));
 
-                AddInteriorLight(fxRoot.transform, "Light_Lab_Airlock", new Vector3(-18.5f, 4.4f, 0f), new Color(1.00f, 0.56f, 0.14f), 2.4f, 12f);
-                AddInteriorLight(fxRoot.transform, "Light_Lab_BioGreen1", new Vector3(-4.5f, 4.6f, -5.0f), new Color(0.28f, 1.00f, 0.45f), 2.8f, 18f);
-                AddInteriorLight(fxRoot.transform, "Light_Lab_BioGreen2", new Vector3(-4.5f, 4.6f, 5.0f), new Color(0.28f, 1.00f, 0.45f), 2.8f, 18f);
-                AddInteriorLight(fxRoot.transform, "Light_Lab_ReactorAmber", new Vector3(11.0f, 4.8f, -3.5f), new Color(1.00f, 0.62f, 0.18f), 3.4f, 22f);
-                AddInteriorLight(fxRoot.transform, "Light_Lab_ReactorGreen", new Vector3(14.5f, 4.8f, -9.0f), new Color(0.30f, 1.00f, 0.48f), 2.5f, 18f);
-                AddInteriorLight(fxRoot.transform, "Light_Lab_Control", new Vector3(11.5f, 4.5f, 12.5f), new Color(0.65f, 0.88f, 0.98f), 2.4f, 14f);
+                AddInteriorLight(fxRoot.transform, "Light_Lab_Airlock", new Vector3(-18.5f, 4.4f, 0f), new Color(1.00f, 0.56f, 0.14f), 2.4f, 12f, castShadows: false, cullDistance: 75f);
+                AddInteriorLight(fxRoot.transform, "Light_Lab_BioGreen1", new Vector3(-4.5f, 4.6f, -5.0f), new Color(0.28f, 1.00f, 0.45f), 2.8f, 18f, castShadows: false, cullDistance: 75f);
+                AddInteriorLight(fxRoot.transform, "Light_Lab_BioGreen2", new Vector3(-4.5f, 4.6f, 5.0f), new Color(0.28f, 1.00f, 0.45f), 2.8f, 18f, castShadows: false, cullDistance: 75f);
+                AddInteriorLight(fxRoot.transform, "Light_Lab_ReactorAmber", new Vector3(11.0f, 4.8f, -3.5f), new Color(1.00f, 0.62f, 0.18f), 3.4f, 22f, castShadows: true, cullDistance: 75f);
+                AddInteriorLight(fxRoot.transform, "Light_Lab_ReactorGreen", new Vector3(14.5f, 4.8f, -9.0f), new Color(0.30f, 1.00f, 0.48f), 2.5f, 18f, castShadows: false, cullDistance: 75f);
+                AddInteriorLight(fxRoot.transform, "Light_Lab_Control", new Vector3(11.5f, 4.5f, 12.5f), new Color(0.65f, 0.88f, 0.98f), 2.4f, 14f, castShadows: false, cullDistance: 75f);
 
                 // RadiationVFX_Group inside Nuclear Lab
                 GameObject radGroup = new GameObject("RadiationVFX_Group");
@@ -581,8 +582,8 @@ namespace LastSignal.Editor
             else if (prefabName.Contains("SignalTower"))
             {
                 AddReflectionProbe(fxRoot.transform, "Probe_TowerShack", new Vector3(-1.0f, 2.0f, -7.0f), new Vector3(5.2f, 3.4f, 4.2f));
-                AddInteriorLight(fxRoot.transform, "Light_TowerShack", new Vector3(-1.0f, 3.2f, -7.0f), new Color(0.82f, 0.92f, 0.98f), 2.2f, 9f);
-                AddInteriorLight(fxRoot.transform, "Light_TowerBeacon", new Vector3(0f, 38.2f, 0f), new Color(0.22f, 1.0f, 0.42f), 4.0f, 18f);
+                AddInteriorLight(fxRoot.transform, "Light_TowerShack", new Vector3(-1.0f, 3.2f, -7.0f), new Color(0.82f, 0.92f, 0.98f), 2.2f, 9f, castShadows: false, cullDistance: 75f);
+                AddInteriorLight(fxRoot.transform, "Light_TowerBeacon", new Vector3(0f, 38.2f, 0f), new Color(0.22f, 1.0f, 0.42f), 4.0f, 18f, castShadows: false, cullDistance: 0f);
             }
         }
 
@@ -599,7 +600,15 @@ namespace LastSignal.Editor
             rp.intensity = 0.85f;
         }
 
-        private static void AddInteriorLight(Transform parent, string name, Vector3 localPos, Color col, float intensity, float range)
+        private static void AddInteriorLight(
+            Transform parent,
+            string name,
+            Vector3 localPos,
+            Color col,
+            float intensity,
+            float range,
+            bool castShadows = false,
+            float cullDistance = 75f)
         {
             GameObject go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -609,7 +618,26 @@ namespace LastSignal.Editor
             l.color = col;
             l.intensity = intensity;
             l.range = range;
-            l.shadows = LightShadows.Soft;
+            l.shadows = castShadows ? LightShadows.Soft : LightShadows.None;
+
+            if (castShadows)
+            {
+                UniversalAdditionalLightData uld = go.GetComponent<UniversalAdditionalLightData>();
+                if (uld == null) uld = go.AddComponent<UniversalAdditionalLightData>();
+                SerializedObject uldSo = new SerializedObject(uld);
+                SerializedProperty tier = uldSo.FindProperty("m_AdditionalLightsShadowResolutionTier");
+                if (tier != null)
+                {
+                    tier.intValue = 0; // Low (256px) -> <= 64 cubemap tiles in 2048x2048 atlas
+                    uldSo.ApplyModifiedPropertiesWithoutUndo();
+                }
+            }
+
+            if (cullDistance > 0f)
+            {
+                DistanceLightCuller culler = go.AddComponent<DistanceLightCuller>();
+                culler.Configure(cullDistance);
+            }
         }
 
         private static Material GetOrCreateRadiationMistMaterial()

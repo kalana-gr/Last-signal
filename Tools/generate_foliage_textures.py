@@ -29,38 +29,49 @@ def compute_normal_from_height(hf: np.ndarray, strength: float = 3.0) -> Image.I
 
 
 def make_palm_frond():
-    W, H = 512, 512
-    img = Image.new("RGBA", (W, H), (36, 82, 24, 0))
+    W, H = 1024, 1024
+    img = Image.new("RGBA", (W, H), (28, 64, 20, 0))
     draw = ImageDraw.Draw(img)
     hf = np.zeros((H, W), dtype=np.float32)
 
-    # Central rachis stem along X = W//2 from bottom (Y=500) to tip (Y=18)
-    draw.polygon([(251, 505), (261, 505), (258, 18), (254, 18)], fill=(86, 118, 42, 255))
+    # Central woody rachis stem along X = 512 from base (Y=1012) to tip (Y=28)
+    draw.polygon([(500, 1012), (524, 1012), (517, 28), (507, 28)], fill=(78, 102, 38, 255))
+    draw.line([(512, 1012), (512, 28)], fill=(98, 124, 48, 255), width=4)
 
     rng = np.random.default_rng(11)
-    # 22 pairs of sweeping pinnate leaflets
-    for i in range(22):
-        t = i / 21.0
-        cy = int(475 - t * 445)
-        span = int((195 * math.sin(0.18 + t * 2.55)) + 28)
-        droop = int(18 + 32 * (1.0 - t))
-        w_leaf = max(5, int(11 * (1.0 - 0.55 * t)))
+    # 34 pairs of slender overlapping pinnate leaflets with tropical olive & weathered yellow-tip variation
+    for i in range(34):
+        t = i / 33.0
+        cy = int(965 - t * 905)
+        span = int((410 * math.sin(0.16 + t * 2.58)) + 52)
+        droop = int(38 + 72 * (1.0 - 0.65 * t))
+        w_leaf = max(8, int(20 * (1.0 - 0.52 * t)))
         for side in (-1, 1):
-            g_var = int(rng.integers(-14, 16))
-            col = (max(20, 42 + g_var), min(180, 108 + g_var), max(14, 28 + g_var // 2), 255)
-            p0 = (256, cy)
-            p1 = (256 + side * int(span * 0.55), cy - int(droop * 0.25) - w_leaf)
-            p2 = (256 + side * span, cy + droop)
-            p3 = (256 + side * int(span * 0.50), cy + int(droop * 0.35) + w_leaf)
-            draw.polygon([p0, p1, p2, p3], fill=col)
-            # Midrib highlight
-            draw.line([p0, p2], fill=(min(255, col[0] + 22), min(255, col[1] + 26), col[2], 255), width=2)
+            g_var = int(rng.integers(-12, 14))
+            # Rich deep tropical dark-olive green
+            base_r = max(18, 34 + g_var)
+            base_g = min(150, 84 + g_var)
+            base_b = max(12, 22 + g_var // 2)
+            p0 = (512, cy)
+            p1 = (512 + side * int(span * 0.42), cy - int(droop * 0.20) - w_leaf)
+            p_mid = (512 + side * int(span * 0.72), cy + int(droop * 0.25) - int(w_leaf * 0.4))
+            p2 = (512 + side * span, cy + droop)
+            p3 = (512 + side * int(span * 0.68), cy + int(droop * 0.40) + int(w_leaf * 0.5))
+            p4 = (512 + side * int(span * 0.36), cy + int(droop * 0.22) + w_leaf)
+            draw.polygon([p0, p1, p_mid, p2, p3, p4], fill=(base_r, base_g, base_b, 255))
+            # Midrib ridge & subtle weathered golden-brown leaflet tip on ~25% of leaflets
+            draw.line([p0, p_mid, p2], fill=(min(255, base_r + 22), min(255, base_g + 24), base_b + 4, 255), width=3)
+            if rng.random() < 0.28:
+                tip_p1 = (512 + side * int(span * 0.85), cy + int(droop * 0.62) - 4)
+                tip_p3 = (512 + side * int(span * 0.85), cy + int(droop * 0.66) + 5)
+                draw.polygon([tip_p1, p2, tip_p3], fill=(92, 94, 38, 255))
 
     arr = np.array(img)
     alpha = arr[..., 3].astype(np.float32) / 255.0
-    hf = alpha * 0.8
+    lum = (0.3 * arr[..., 0] + 0.6 * arr[..., 1] + 0.1 * arr[..., 2]) / 255.0
+    hf = alpha * (0.65 + 0.55 * lum)
     img.save(OUT_DIR / "PalmFrond_Albedo.png")
-    compute_normal_from_height(hf, 3.2).save(OUT_DIR / "PalmFrond_Normal.png")
+    compute_normal_from_height(hf, 4.2).save(OUT_DIR / "PalmFrond_Normal.png")
 
 
 def make_jungle_canopy():
@@ -156,15 +167,18 @@ def make_tall_grass():
 
 
 def make_bark_textures(prefix: str, base_rgb: tuple[int, int, int], dark_rgb: tuple[int, int, int], ringed: bool, seed: int):
-    W, H = 512, 512
+    W, H = 1024 if ringed else 512, 1024 if ringed else 512
     rng = np.random.default_rng(seed)
     xs = np.linspace(0, 1, W, endpoint=False)
     ys = np.linspace(0, 1, H, endpoint=False)
     X, Y = np.meshgrid(xs, ys)
     noise = rng.normal(0.0, 0.08, (H, W)).astype(np.float32)
     if ringed:
-        rings = 0.5 + 0.5 * np.sin((Y * 28.0 + 0.3 * np.sin(X * 2.0 * math.pi)) * 2.0 * math.pi)
-        pattern = np.clip(0.65 * rings + 0.35 * (0.5 + noise * 3.0), 0.0, 1.0)
+        # Sharp stepped leaf-scar rings characteristic of coconut palm trunks + fibrous grain
+        phase = (Y * 32.0 + 0.25 * np.sin(X * 2.0 * math.pi)) % 1.0
+        rings = np.clip(1.0 - phase * 1.15, 0.0, 1.0)
+        fibers = 0.5 + 0.5 * np.sin(X * 48.0 * 2.0 * math.pi + noise * 4.0)
+        pattern = np.clip(0.62 * rings + 0.22 * fibers + 0.16 * (0.5 + noise * 3.0), 0.0, 1.0)
     else:
         furrows = 0.5 + 0.5 * np.sin((X * 18.0 + 0.4 * np.sin(Y * 2.0 * math.pi)) * 2.0 * math.pi)
         pattern = np.clip(0.60 * furrows + 0.40 * (0.5 + noise * 3.0), 0.0, 1.0)
@@ -172,8 +186,14 @@ def make_bark_textures(prefix: str, base_rgb: tuple[int, int, int], dark_rgb: tu
     rgb = np.zeros((H, W, 3), dtype=np.uint8)
     for c in range(3):
         rgb[..., c] = np.clip(dark_rgb[c] * (1.0 - pattern) + base_rgb[c] * pattern, 0, 255).astype(np.uint8)
+    if ringed:
+        # Subtle coastal lichen/moss tint on lower V
+        moss_w = np.clip((1.0 - Y) * 0.45, 0.0, 0.35)
+        rgb[..., 0] = np.clip(rgb[..., 0] * (1.0 - moss_w) + 52 * moss_w, 0, 255).astype(np.uint8)
+        rgb[..., 1] = np.clip(rgb[..., 1] * (1.0 - moss_w) + 74 * moss_w, 0, 255).astype(np.uint8)
+        rgb[..., 2] = np.clip(rgb[..., 2] * (1.0 - moss_w) + 42 * moss_w, 0, 255).astype(np.uint8)
     Image.fromarray(rgb, mode="RGB").save(OUT_DIR / f"{prefix}_Albedo.png")
-    compute_normal_from_height(pattern, 3.5).save(OUT_DIR / f"{prefix}_Normal.png")
+    compute_normal_from_height(pattern, 4.0 if ringed else 3.5).save(OUT_DIR / f"{prefix}_Normal.png")
 
 
 def main():

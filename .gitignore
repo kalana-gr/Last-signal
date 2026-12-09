@@ -7,6 +7,12 @@
 [Uu]ser[Ss]ettings/
 _RawTripo/
 
+# Heavy third-party Asset Store vegetation packs (keep local; re-import via Package Manager)
+Assets/ZNS3D/
+Assets/ZNS3D.meta
+Assets/Hipernt/
+Assets/Hipernt.meta
+
 # Never ignore Asset meta data
 ![Mm]emoryCaptures/
 [Mm]emoryCaptures/

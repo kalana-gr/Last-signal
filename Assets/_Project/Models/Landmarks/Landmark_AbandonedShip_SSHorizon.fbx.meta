@@ -57,6 +57,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_LifeRing_Orange
+    second: {fileID: 2100000, guid: 4a407cd041dedaa419ac1f722b99d8af, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_Locker_Hazmat
     second: {fileID: 2100000, guid: 993315505ccbbe645961f25d0ad40bc8, type: 2}
   - first:
@@ -79,6 +84,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Mat_Ship_HullRusted
     second: {fileID: 2100000, guid: 8317bde2638573742aa035095cc24324, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Ship_SSHorizonName
+    second: {fileID: 2100000, guid: aff09b9e777f60540b898a0632fe2d89, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

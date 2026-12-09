@@ -6,6 +6,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 
 namespace LastSignal.Editor
@@ -40,7 +41,8 @@ namespace LastSignal.Editor
             BarkJungle,
             LockerHazmat,
             VehicleRusted,
-            CanvasTattered
+            CanvasTattered,
+            LifeRingOrange
         }
 
         [MenuItem("LAST SIGNAL/Assemble Landmarks & Caves")]
@@ -56,14 +58,15 @@ namespace LastSignal.Editor
             // 1. Create 1024x1024 PBR Materials
             Dictionary<string, Material> matMap = BuildAllLandmarkMaterials();
 
-            // 2. Remap all 5 Landmark FBXs
+            // 2. Remap all 6 Landmark & Coastal Breadcrumb FBXs
             string[] fbxNames =
             {
                 "Landmark_Parachute_Landing.fbx",
                 "Landmark_CrashedPlane_Aegis4.fbx",
                 "Landmark_Cave_ModularKit.fbx",
                 "Landmark_AbandonedShip_SSHorizon.fbx",
-                "Landmark_Exploration_Props.fbx"
+                "Landmark_Exploration_Props.fbx",
+                "Landmark_Coastal_Breadcrumbs.fbx"
             };
             foreach (string fbx in fbxNames)
             {
@@ -75,7 +78,7 @@ namespace LastSignal.Editor
             // 3. Build Prefabs
             GameObject pfParachute = BuildSinglePrefab("Landmark_Parachute_Landing.fbx", "PF_Landmark_Parachute", null, null, Vector3.zero);
             GameObject pfPlane = BuildSinglePrefab("Landmark_CrashedPlane_Aegis4.fbx", "PF_Landmark_CrashedPlane_Aegis4", null, null, Vector3.zero);
-            GameObject pfShip = BuildSinglePrefab("Landmark_AbandonedShip_SSHorizon.fbx", "PF_Landmark_SSHorizon", "BLDG_SSHorizon_Ship", "SS Horizon Wreck", new Vector3(48f, 16f, 26f));
+            GameObject pfShip = BuildSinglePrefab("Landmark_AbandonedShip_SSHorizon.fbx", "PF_Landmark_SSHorizon", "BLDG_SSHorizon_Ship", "SS Horizon Wreck", new Vector3(50f, 18f, 26f));
 
             BuildCaveKitPrefabs(
                 out GameObject pfCaveArch,
@@ -88,7 +91,13 @@ namespace LastSignal.Editor
                 out GameObject pfTruck,
                 out GameObject pfCamp);
 
-            // 4. Assemble in KoraAtoll.unity
+            BuildCoastalBreadcrumbPrefabs(
+                out GameObject pfWashedCrate,
+                out GameObject pfOilDrum,
+                out GameObject pfLifeRing,
+                out GameObject pfPierPiling);
+
+            // 4. Assemble in KoraAtoll.unity & Clean Hierarchy
             Terrain terrain = GameObject.Find("KoraAtoll_Terrain")?.GetComponent<Terrain>();
             if (terrain == null)
             {
@@ -100,7 +109,9 @@ namespace LastSignal.Editor
             AssembleWorldLandmarks(
                 terrain, pfParachute, pfPlane, pfShip,
                 pfCaveArch, pfCaveTunnel, pfCaveChamber, pfRocks,
-                pfBeacon, pfTruck, pfCamp);
+                pfBeacon, pfTruck, pfCamp,
+                pfWashedCrate, pfOilDrum, pfLifeRing, pfPierPiling);
+            CleanupDuplicateSceneObjects();
 
             // 5. Verify Interactive Parts & 1.8m Capsule Clearances
             VerifyStage4A(terrain);
@@ -135,6 +146,28 @@ namespace LastSignal.Editor
             dict["Mat_Locker_Hazmat"] = CreatePbrMat("Mat_Locker_Hazmat", LandmarkMatPreset.LockerHazmat, litShader, 0.40f, 0.75f);
             dict["Mat_Vehicle_Rusted"] = CreatePbrMat("Mat_Vehicle_Rusted", LandmarkMatPreset.VehicleRusted, litShader, 0.60f, 1.10f);
             dict["Mat_Canvas_Tattered"] = CreatePbrMat("Mat_Canvas_Tattered", LandmarkMatPreset.CanvasTattered, litShader, 0.0f, 0.85f);
+            dict["Mat_LifeRing_Orange"] = CreatePbrMat("Mat_LifeRing_Orange", LandmarkMatPreset.LifeRingOrange, litShader, 0.0f, 0.75f);
+
+            // Readable SS Horizon Hull Nameplate
+            string nameTexPath = $"{TexturesDir}/Ship_SSHorizonName_Albedo.png";
+            ConfigureTex(nameTexPath, isNormal: false, isLinear: false);
+            string nameMatPath = $"{MaterialsDir}/Mat_Ship_SSHorizonName.mat";
+            Material nameMat = AssetDatabase.LoadAssetAtPath<Material>(nameMatPath);
+            if (nameMat == null)
+            {
+                nameMat = new Material(litShader);
+                AssetDatabase.CreateAsset(nameMat, nameMatPath);
+            }
+            else if (nameMat.shader != litShader)
+            {
+                nameMat.shader = litShader;
+            }
+            nameMat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(nameTexPath));
+            nameMat.SetColor("_BaseColor", Color.white);
+            nameMat.SetFloat("_Metallic", 0.35f);
+            nameMat.SetFloat("_Smoothness", 0.25f);
+            EditorUtility.SetDirty(nameMat);
+            dict["Mat_Ship_SSHorizonName"] = nameMat;
 
             // Warning Emissive
             string warnPath = $"{MaterialsDir}/Mat_Emissive_Warning.mat";
@@ -314,6 +347,12 @@ namespace LastSignal.Editor
                             smooth = 0.24f;
                             break;
 
+                        case LandmarkMatPreset.LifeRingOrange:
+                            col = Color.Lerp(new Color(0.76f, 0.25f, 0.08f), new Color(0.92f, 0.42f, 0.14f), 0.35f * nLow + 0.65f * nMid);
+                            col = Color.Lerp(col, new Color(0.55f, 0.52f, 0.46f), Mathf.Clamp01((nFine - 0.68f) * 3.0f) * 0.45f);
+                            smooth = 0.20f;
+                            break;
+
                         default: // CanvasTattered
                             col = Color.Lerp(new Color(0.35f, 0.34f, 0.25f), new Color(0.54f, 0.51f, 0.38f), hVal);
                             smooth = 0.14f;
@@ -421,6 +460,27 @@ namespace LastSignal.Editor
                 pfBeacon = ExtractKit(tmp.transform, "Kit_Overlook_Beacon", "PF_Landmark_OverlookBeacon");
                 pfTruck = ExtractKit(tmp.transform, "Kit_Wrecked_SupplyTruck", "PF_Landmark_WreckedSupplyTruck");
                 pfCamp = ExtractKit(tmp.transform, "Kit_Scout_Camp", "PF_Landmark_ScoutCamp");
+            }
+            finally
+            {
+                Object.DestroyImmediate(tmp);
+            }
+        }
+
+        private static void BuildCoastalBreadcrumbPrefabs(
+            out GameObject pfWashedCrate,
+            out GameObject pfOilDrum,
+            out GameObject pfLifeRing,
+            out GameObject pfPierPiling)
+        {
+            GameObject fbx = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/Landmark_Coastal_Breadcrumbs.fbx");
+            GameObject tmp = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
+            try
+            {
+                pfWashedCrate = ExtractKit(tmp.transform, "Kit_WashedCrate", "PF_Coastal_WashedCrate");
+                pfOilDrum = ExtractKit(tmp.transform, "Kit_RustedOilDrum", "PF_Coastal_OilDrum");
+                pfLifeRing = ExtractKit(tmp.transform, "Kit_LifeRing", "PF_Coastal_LifeRing");
+                pfPierPiling = ExtractKit(tmp.transform, "Kit_PierPiling", "PF_Coastal_PierPiling");
             }
             finally
             {
@@ -551,7 +611,11 @@ namespace LastSignal.Editor
             GameObject[] pfRocks,
             GameObject pfBeacon,
             GameObject pfTruck,
-            GameObject pfCamp)
+            GameObject pfCamp,
+            GameObject pfWashedCrate,
+            GameObject pfOilDrum,
+            GameObject pfLifeRing,
+            GameObject pfPierPiling)
         {
             GameObject existing = GameObject.Find("World_Landmarks");
             if (existing != null) Object.DestroyImmediate(existing);
@@ -582,7 +646,7 @@ namespace LastSignal.Editor
                 "Cave1_TheNest", "BLDG_Cave1_TheNest", "Cave 1 (The Nest)",
                 new Vector3(950f, 36f, 840f), yawDeg: -35f,
                 pfCaveArch, pfCaveTunnel, pfCaveChamber, pfRocks,
-                "Cave1_LootBackpack_Slot");
+                "Cave1_LootBackpack_Slot", chamberCastShadows: true);
 
             // 5. Cave 2 (The Den) at (830, 34, 970) entering SE into the 92m ridge
             AssembleCaveSystem(
@@ -590,10 +654,9 @@ namespace LastSignal.Editor
                 "Cave2_TheDen", "BLDG_Cave2_TheDen", "Cave 2 (The Den)",
                 new Vector3(830f, 34f, 970f), yawDeg: 131f,
                 pfCaveArch, pfCaveTunnel, pfCaveChamber, pfRocks,
-                "Cave2_SecurityOfficer_Slot");
+                "Cave2_SecurityOfficer_Slot", chamberCastShadows: false);
 
             // 6. Abandoned Ship SS Horizon in Ship Cove at (650, 13, 1055)
-            // Find dry shoreline Z just south of cove center so boarding ramp touches dry beach
             float shoreZ = 1020f;
             for (float z = 1045f; z >= 1005f; z -= 1f)
             {
@@ -605,12 +668,16 @@ namespace LastSignal.Editor
                 }
             }
             float shipZ = shoreZ + 16.5f;
-            float shipFloorBase = 13.6f; // Floor_Ship_CargoHold = +2.2m -> 15.8m (dry), ramp foot (-0.45m) -> 13.15m
+            float shipFloorBase = 13.6f; // Floor_Ship_CargoHold = +2.2m -> 15.8m (dry), ramp foot (+0.85m) -> 14.45m beach
             GameObject shipGo = (GameObject)PrefabUtility.InstantiatePrefab(pfShip, root.transform);
             shipGo.name = "Landmark_SSHorizon";
             shipGo.transform.position = new Vector3(650f, shipFloorBase, shipZ);
             shipGo.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
             AddShipHoldLights(shipGo);
+            AddShipMastBeaconAndSeaMist(shipGo);
+
+            // 6B. Coastal Breadcrumbs guiding from Cave 2 -> Ship Cove (washed crates, drums, life ring, rotted pier pilings)
+            PlaceCoastalBreadcrumbs(root.transform, terrain, baseY, shoreZ, pfWashedCrate, pfOilDrum, pfLifeRing, pfPierPiling);
 
             // 7. Hidden Exploration Clearings
             PlaceSimple(pfCamp, root.transform, terrain, baseY, 410f, 320f, sink: 0.05f, yawDeg: 35f);
@@ -630,7 +697,8 @@ namespace LastSignal.Editor
             GameObject pfTunnel,
             GameObject pfChamber,
             GameObject[] pfRocks,
-            string lootSlotName)
+            string lootSlotName,
+            bool chamberCastShadows)
         {
             float groundY = terrain.SampleHeight(new Vector3(mouthPos.x, 0f, mouthPos.z)) + baseY;
             GameObject caveRoot = new GameObject(systemName);
@@ -679,8 +747,8 @@ namespace LastSignal.Editor
             }
 
             // Faint damp interior lighting (flashlight still essential)
-            AddPointLight(caveRoot.transform, "Light_Cave_Tunnel", new Vector3(0f, 3.4f, 5.5f), new Color(0.32f, 0.52f, 0.62f), 1.4f, 10f);
-            AddPointLight(caveRoot.transform, "Light_Cave_Chamber", new Vector3(0f, 4.6f, 17.5f), new Color(0.28f, 0.68f, 0.56f), 2.2f, 16f);
+            AddPointLight(caveRoot.transform, "Light_Cave_Tunnel", new Vector3(0f, 3.4f, 5.5f), new Color(0.32f, 0.52f, 0.62f), 1.4f, 10f, castShadows: false, cullDistance: 75f);
+            AddPointLight(caveRoot.transform, "Light_Cave_Chamber", new Vector3(0f, 4.6f, 17.5f), new Color(0.28f, 0.68f, 0.56f), 2.2f, 16f, castShadows: chamberCastShadows, cullDistance: 75f);
 
             // Spawn/Loot Marker Slot
             GameObject slot = new GameObject(lootSlotName);
@@ -732,13 +800,112 @@ namespace LastSignal.Editor
                 fx.GetComponent<ParticleSystemRenderer>().sharedMaterial = sparkMat;
             }
 
-            AddPointLight(planeGo.transform, "Light_Aegis4_Fire", pos + new Vector3(0f, 0.8f, 0f), new Color(1.0f, 0.45f, 0.12f), 3.5f, 14f);
+            AddPointLight(planeGo.transform, "Light_Aegis4_Fire", pos + new Vector3(0f, 0.8f, 0f), new Color(1.0f, 0.45f, 0.12f), 3.5f, 14f, castShadows: true, cullDistance: 75f);
         }
 
         private static void AddShipHoldLights(GameObject shipGo)
         {
-            AddPointLight(shipGo.transform, "Light_ShipHold_Red1", new Vector3(-5.5f, 5.8f, 0f), new Color(1.0f, 0.18f, 0.10f), 3.2f, 16f);
-            AddPointLight(shipGo.transform, "Light_ShipHold_Red2", new Vector3(5.5f, 5.8f, 0f), new Color(1.0f, 0.22f, 0.12f), 3.2f, 16f);
+            AddPointLight(shipGo.transform, "Light_ShipHold_Red1", new Vector3(-5.5f, 5.8f, 0f), new Color(1.0f, 0.18f, 0.10f), 3.2f, 16f, castShadows: true, cullDistance: 75f);
+            AddPointLight(shipGo.transform, "Light_ShipHold_Red2", new Vector3(5.5f, 5.8f, 0f), new Color(1.0f, 0.22f, 0.12f), 3.2f, 16f, castShadows: false, cullDistance: 75f);
+        }
+
+        private static void AddShipMastBeaconAndSeaMist(GameObject shipGo)
+        {
+            Transform mastPos = shipGo.transform.Find("Hull_Listing_12deg/Ship_Masthead_BeaconPos");
+            Vector3 localPos = mastPos != null ? shipGo.transform.InverseTransformPoint(mastPos.position) : new Vector3(-16.2f, 29.8f, -6.2f);
+
+            GameObject beaconGo = AddPointLight(
+                shipGo.transform,
+                "Light_ShipMast_Distress",
+                localPos,
+                new Color(1.0f, 0.14f, 0.06f),
+                6.5f,
+                48f,
+                castShadows: false,
+                cullDistance: 0f);
+            beaconGo.AddComponent<BeaconFlicker>();
+
+            // Subtle sea mist drifting around ship hull & masthead
+            GameObject mistGo = new GameObject("VFX_ShipMast_SeaMist");
+            mistGo.transform.SetParent(shipGo.transform, false);
+            mistGo.transform.localPosition = new Vector3(0f, 6.0f, 0f);
+            ParticleSystem ps = mistGo.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.loop = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(7f, 11f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.25f, 0.7f);
+            main.startSize = new ParticleSystem.MinMaxCurve(4.5f, 8.5f);
+            main.startColor = new Color(0.76f, 0.87f, 0.92f, 0.11f);
+            main.maxParticles = 45;
+            var em = ps.emission;
+            em.rateOverTime = 4.5f;
+            var sh = ps.shape;
+            sh.shapeType = ParticleSystemShapeType.Box;
+            sh.scale = new Vector3(44f, 8f, 16f);
+            var colVel = ps.velocityOverLifetime;
+            colVel.enabled = true;
+            colVel.x = -0.35f;
+
+            string mistMatPath = $"{MaterialsDir}/Mat_SeaMist_VFX.mat";
+            Shader pShader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            Material mistMat = AssetDatabase.LoadAssetAtPath<Material>(mistMatPath);
+            if (mistMat == null)
+            {
+                mistMat = new Material(pShader);
+                AssetDatabase.CreateAsset(mistMat, mistMatPath);
+            }
+            else if (mistMat.shader != pShader)
+            {
+                mistMat.shader = pShader;
+            }
+            Texture2D cloudTex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Project/Textures/Terrain/Smoke_SoftCloud.png");
+            if (cloudTex != null) mistMat.SetTexture("_BaseMap", cloudTex);
+            mistMat.SetColor("_BaseColor", new Color(0.78f, 0.88f, 0.94f, 0.14f));
+            mistMat.SetFloat("_Surface", 1f);
+            mistMat.SetFloat("_Blend", 0f);
+            mistMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mistMat.renderQueue = (int)RenderQueue.Transparent;
+            EditorUtility.SetDirty(mistMat);
+
+            mistGo.GetComponent<ParticleSystemRenderer>().sharedMaterial = mistMat;
+        }
+
+        private static void PlaceCoastalBreadcrumbs(
+            Transform root,
+            Terrain terrain,
+            float baseY,
+            float shoreZ,
+            GameObject pfWashedCrate,
+            GameObject pfOilDrum,
+            GameObject pfLifeRing,
+            GameObject pfPierPiling)
+        {
+            GameObject bcRoot = new GameObject("Coastal_ShipCove_Breadcrumbs");
+            bcRoot.transform.SetParent(root, false);
+
+            // Washed-up cargo crates along Cave 2 -> Ship Cove route
+            PlaceSimple(pfWashedCrate, bcRoot.transform, terrain, baseY, 762f, 1006f, 0.08f, 28f);
+            PlaceSimple(pfWashedCrate, bcRoot.transform, terrain, baseY, 704f, 1029f, 0.10f, -42f);
+            PlaceSimple(pfWashedCrate, bcRoot.transform, terrain, baseY, 666f, shoreZ - 2f, 0.08f, 65f);
+
+            // Rusted oil drums
+            PlaceSimple(pfOilDrum, bcRoot.transform, terrain, baseY, 742f, 1014f, 0.05f, 15f);
+            PlaceSimple(pfOilDrum, bcRoot.transform, terrain, baseY, 682f, 1024f, 0.06f, 110f);
+            PlaceSimple(pfOilDrum, bcRoot.transform, terrain, baseY, 660f, shoreZ - 3.5f, 0.05f, -20f);
+
+            // Faded orange life ring resting on beach sand right beside ramp approach
+            PlaceSimple(pfLifeRing, bcRoot.transform, terrain, baseY, 655.5f, shoreZ - 1.5f, 0.02f, 40f);
+
+            // 4 rotted pier piling pairs (8 posts) flanking the shallow cove approach on both sides of the ramp
+            for (int i = 0; i < 4; i++)
+            {
+                float pz = (shoreZ - 1.5f) + i * 4.2f;
+                float px = (i % 2 == 0) ? 643.5f : 656.5f;
+                float py = Mathf.Min(terrain.SampleHeight(new Vector3(px, 0f, pz)) + baseY, 13.15f);
+                GameObject p = (GameObject)PrefabUtility.InstantiatePrefab(pfPierPiling, bcRoot.transform);
+                p.transform.position = new Vector3(px, py, pz);
+                p.transform.rotation = Quaternion.Euler(0f, (i % 2 == 0 ? 12f : -14f), 0f);
+            }
         }
 
         private static GameObject PlaceSimple(
@@ -758,7 +925,15 @@ namespace LastSignal.Editor
             return go;
         }
 
-        private static void AddPointLight(Transform parent, string name, Vector3 localPos, Color col, float intensity, float range)
+        private static GameObject AddPointLight(
+            Transform parent,
+            string name,
+            Vector3 localPos,
+            Color col,
+            float intensity,
+            float range,
+            bool castShadows = false,
+            float cullDistance = 75f)
         {
             GameObject go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -768,7 +943,62 @@ namespace LastSignal.Editor
             l.color = col;
             l.intensity = intensity;
             l.range = range;
-            l.shadows = LightShadows.Soft;
+            l.shadows = castShadows ? LightShadows.Soft : LightShadows.None;
+
+            if (castShadows)
+            {
+                UniversalAdditionalLightData uld = go.GetComponent<UniversalAdditionalLightData>();
+                if (uld == null) uld = go.AddComponent<UniversalAdditionalLightData>();
+                SerializedObject uldSo = new SerializedObject(uld);
+                SerializedProperty tier = uldSo.FindProperty("m_AdditionalLightsShadowResolutionTier");
+                if (tier != null)
+                {
+                    tier.intValue = 0; // Low (256px) -> <= 64 cubemap tiles in 2048x2048 atlas
+                    uldSo.ApplyModifiedPropertiesWithoutUndo();
+                }
+            }
+
+            if (cullDistance > 0f)
+            {
+                DistanceLightCuller culler = go.AddComponent<DistanceLightCuller>();
+                culler.Configure(cullDistance);
+            }
+            return go;
+        }
+
+        private static void CleanupDuplicateSceneObjects()
+        {
+            var scene = EditorSceneManager.GetActiveScene();
+            GameObject[] roots = scene.GetRootGameObjects();
+            GameObject keptDebug = null;
+            Transform landmarksRoot = GameObject.Find("World_Landmarks")?.transform;
+
+            foreach (GameObject go in roots)
+            {
+                if (go.name == "DEBUG_Landmarks")
+                {
+                    if (keptDebug == null)
+                    {
+                        keptDebug = go;
+                        keptDebug.SetActive(false);
+                    }
+                    else
+                    {
+                        Object.DestroyImmediate(go);
+                    }
+                }
+                else if (go.name == "PF_Landmark_Parachute")
+                {
+                    if (landmarksRoot != null && landmarksRoot.Find("PF_Landmark_Parachute") != null)
+                    {
+                        Object.DestroyImmediate(go);
+                    }
+                    else if (landmarksRoot != null)
+                    {
+                        go.transform.SetParent(landmarksRoot, true);
+                    }
+                }
+            }
         }
 
         // ======================================================================
@@ -790,7 +1020,9 @@ namespace LastSignal.Editor
                 "Plane_CaptainLocker", "Plane_CaptainLocker_Door", "Plane_Locker_Keypad",
                 "CrewBody_Slot_01", "CrewBody_Slot_02", "CrewBody_Slot_03", "CrewBody_Slot_04",
                 "Cave1_LootBackpack_Slot", "Cave2_SecurityOfficer_Slot",
-                "Ship_HazmatLocker", "Ship_HazmatLocker_Door"
+                "Ship_HazmatLocker", "Ship_HazmatLocker_Door",
+                "Prop_Ship_Nameplate_Stbd", "Ship_Masthead_BeaconPos",
+                "Light_ShipMast_Distress", "VFX_ShipMast_SeaMist", "Coastal_ShipCove_Breadcrumbs"
             };
             var map = new Dictionary<string, Transform>();
             foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
@@ -852,7 +1084,10 @@ namespace LastSignal.Editor
             Transform ship = root.transform.Find("Landmark_SSHorizon");
             CheckWaypoints(ship, "SSHorizon_Hold", new[]
             {
-                ("RampBreach",     new Vector3( 0.0f, 2.22f, -6.2f)),
+                ("RampFoot",       new Vector3( 0.0f, 0.98f, -16.4f)),
+                ("RampMid",        new Vector3( 0.0f, 1.56f, -11.4f)),
+                ("RampTop",        new Vector3( 0.0f, 2.15f, -6.5f)),
+                ("RampBreach",     new Vector3( 0.0f, 2.22f, -6.0f)),
                 ("HoldCenter",     new Vector3( 0.0f, 2.22f,  0.0f)),
                 ("HoldWestLane",   new Vector3(-7.8f, 2.22f,  0.0f)),
                 ("HoldEastLane",   new Vector3( 7.8f, 2.22f,  0.0f)),
