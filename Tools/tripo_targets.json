@@ -1,0 +1,16 @@
+{
+  "default_prop": {
+    "target_height_m": 0.8,
+    "max_tris": 5000
+  },
+  "default_creature": {
+    "target_height_m": 1.8,
+    "max_tris": 15000
+  },
+  "rules": [
+    { "keywords": ["battery", "cell", "circuit", "medkit", "food", "ration", "can", "ammo", "radio"], "target_height_m": 0.35, "max_tris": 3500 },
+    { "keywords": ["crate", "barrel", "drum", "chest", "locker", "desk", "chair", "table"], "target_height_m": 1.10, "max_tris": 5000 },
+    { "keywords": ["wolf", "hound", "dog"], "target_height_m": 1.15, "max_tris": 14000 },
+    { "keywords": ["bear", "brute", "boss", "subject", "husk", "reaver", "mutant"], "target_height_m": 2.45, "max_tris": 15000 }
+  ]
+}
