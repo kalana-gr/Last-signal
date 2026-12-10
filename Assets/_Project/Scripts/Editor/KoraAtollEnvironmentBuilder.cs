@@ -789,7 +789,7 @@ namespace LastSignal.Editor
 
             VolumeProfile caveProf = GetOrCreateVolumeProfile("Assets/_Project/Terrain/VolProfile_CaveDarkness.asset");
             if (!caveProf.TryGet(out ColorAdjustments caveAdj)) caveAdj = caveProf.Add<ColorAdjustments>(true);
-            caveAdj.postExposure.overrideState = true; caveAdj.postExposure.value = -1.8f;
+            caveAdj.postExposure.overrideState = true; caveAdj.postExposure.value = -2.2f;
             caveAdj.colorFilter.overrideState = true; caveAdj.colorFilter.value = new Color(0.55f, 0.64f, 0.74f);
             caveAdj.saturation.overrideState = true; caveAdj.saturation.value = -24f;
 
@@ -811,8 +811,8 @@ namespace LastSignal.Editor
             radVig.intensity.overrideState = true; radVig.intensity.value = 0.32f;
             EditorUtility.SetDirty(radProf);
 
-            CreateLocalBoxVolume(root.transform, GameObject.Find("World_Landmarks/Cave1_TheNest")?.transform, "Vol_Cave1_Darkness", caveProf, new Vector3(0f, 3.0f, 12.0f), new Vector3(22f, 9f, 26f), 4.5f, 5f);
-            CreateLocalBoxVolume(root.transform, GameObject.Find("World_Landmarks/Cave2_TheDen")?.transform, "Vol_Cave2_Darkness", caveProf, new Vector3(0f, 3.0f, 12.0f), new Vector3(22f, 9f, 26f), 4.5f, 5f);
+            CreateLocalBoxVolume(root.transform, GameObject.Find("World_Landmarks/Cave1_TheNest")?.transform, "Vol_Cave1_Darkness", caveProf, new Vector3(0f, 3.8f, 19.0f), new Vector3(24f, 10f, 36f), 5.0f, 5f);
+            CreateLocalBoxVolume(root.transform, GameObject.Find("World_Landmarks/Cave2_TheDen")?.transform, "Vol_Cave2_Darkness", caveProf, new Vector3(0f, 3.8f, 19.0f), new Vector3(24f, 10f, 36f), 5.0f, 5f);
 
             Transform radGroup = GameObject.Find("Outpost09_Compound/PF_Outpost_NuclearLab_Complex/RadiationVFX_Group")?.transform;
             if (radGroup != null)

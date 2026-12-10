@@ -14,7 +14,7 @@ import random
 from pathlib import Path
 import bpy
 import bmesh
-from mathutils import Vector, Matrix
+from mathutils import Vector, Matrix, noise as bnoise
 
 
 REPO_ROOT = Path(r"c:\Users\MSI\Documents\Antigravity\unity game")
@@ -391,56 +391,568 @@ def build_crashed_plane(mats):
     create_empty("CrewBody_Slot_04", col, (-5.4, -5.2, 0.05))
 
 
+def _rock_disp(p: Vector, seed: float, amp: float, freq: float = 0.28, voronoi_w: float = 0.55) -> float:
+    """Multi-octave Perlin + Voronoi cellular rock displacement for volcanic basalt."""
+    q = Vector((p.x + seed * 17.3, p.y - seed * 11.7, p.z + seed * 7.1))
+    n1 = bnoise.noise(q * freq)
+    n2 = 0.5 * bnoise.noise(q * (freq * 2.13) + Vector((5.2, -3.1, 2.7)))
+    n3 = 0.25 * bnoise.noise(q * (freq * 4.37) + Vector((-2.4, 6.8, -1.9)))
+    fbm = (n1 + n2 + n3) / 1.75
+    dists, _ = bnoise.voronoi(q * (freq * 1.35), distance_metric="DISTANCE_SQUARED")
+    edge = max(0.0, min(1.0, (dists[1] - dists[0]) * 1.45))
+    vor = (1.0 - edge) * 2.0 - 0.85
+    return amp * ((1.0 - voronoi_w) * fbm + voronoi_w * vor)
+
+
+def _create_organic_stalactite(name: str, col, mats, top_pos: tuple[float, float, float], r_top: float, length: float, seed: float, parent=None):
+    rings, segs = 6, 8
+    bm = bmesh.new()
+    tx, ty, tz = top_pos
+    ring_verts = []
+    for ir in range(rings):
+        t = ir / (rings - 1)
+        z = tz - t * length + (0.25 if ir == 0 else 0.0)
+        rad = r_top * (1.0 - 0.88 * (t ** 0.82))
+        row = []
+        for iseg in range(segs):
+            ang = (2.0 * math.pi * iseg) / segs
+            p = Vector((tx + math.cos(ang) * rad, ty + math.sin(ang) * rad, z))
+            d = _rock_disp(p, seed, amp=rad * 0.35, freq=1.6, voronoi_w=0.5)
+            p.x += math.cos(ang) * d
+            p.y += math.sin(ang) * d
+            row.append(bm.verts.new(p))
+        ring_verts.append(row)
+    for ir in range(rings - 1):
+        for iseg in range(segs):
+            inext = (iseg + 1) % segs
+            bm.faces.new((ring_verts[ir][iseg], ring_verts[ir][inext], ring_verts[ir + 1][inext], ring_verts[ir + 1][iseg]))
+    bm.faces.new(ring_verts[0])
+    bm.faces.new(list(reversed(ring_verts[-1])))
+    for f in bm.faces:
+        f.smooth = True
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    apply_box_uv(bm, scale=0.45)
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(mats["Mat_Cave_Basalt"])
+    link_obj(obj, col, parent)
+    return obj
+
+
+def _create_organic_stalagmite(name: str, col, mats, base_pos: tuple[float, float, float], r_base: float, height: float, seed: float, parent=None):
+    rings, segs = 6, 8
+    bm = bmesh.new()
+    bx, by, bz = base_pos
+    ring_verts = []
+    for ir in range(rings):
+        t = ir / (rings - 1)
+        z = bz + t * height - (0.20 if ir == 0 else 0.0)
+        rad = r_base * (1.0 - 0.78 * (t ** 0.85))
+        row = []
+        for iseg in range(segs):
+            ang = (2.0 * math.pi * iseg) / segs
+            p = Vector((bx + math.cos(ang) * rad, by + math.sin(ang) * rad, z))
+            d = _rock_disp(p, seed, amp=rad * 0.35, freq=1.5, voronoi_w=0.6)
+            p.x += math.cos(ang) * d
+            p.y += math.sin(ang) * d
+            row.append(bm.verts.new(p))
+        ring_verts.append(row)
+    for ir in range(rings - 1):
+        for iseg in range(segs):
+            inext = (iseg + 1) % segs
+            bm.faces.new((ring_verts[ir][iseg], ring_verts[ir + 1][iseg], ring_verts[ir + 1][inext], ring_verts[ir][inext]))
+    bm.faces.new(ring_verts[-1])
+    for f in bm.faces:
+        f.smooth = True
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    apply_box_uv(bm, scale=0.40)
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(mats["Mat_Cave_Basalt"])
+    link_obj(obj, col, parent)
+    return obj
+
+
+def _create_organic_pillar(name: str, col, mats, base_pos: tuple[float, float, float], height: float, r_mid: float, seed: float, parent=None):
+    rings, segs = 12, 12
+    bm = bmesh.new()
+    bx, by, bz = base_pos
+    ring_verts = []
+    for ir in range(rings):
+        t = ir / (rings - 1)
+        z = -0.35 + t * (height + 0.85)
+        # Hourglass basalt column flare at floor & ceiling
+        flare = 1.0 + 0.55 * ((2.0 * t - 1.0) ** 2)
+        rad = r_mid * flare
+        row = []
+        for iseg in range(segs):
+            ang = (2.0 * math.pi * iseg) / segs
+            p = Vector((bx + math.cos(ang) * rad, by + math.sin(ang) * rad, bz + z))
+            d = _rock_disp(p, seed, amp=0.22 * flare, freq=0.65, voronoi_w=0.62)
+            p.x += math.cos(ang) * d
+            p.y += math.sin(ang) * d
+            row.append(bm.verts.new(p))
+        ring_verts.append(row)
+    for ir in range(rings - 1):
+        for iseg in range(segs):
+            inext = (iseg + 1) % segs
+            bm.faces.new((ring_verts[ir][iseg], ring_verts[ir + 1][iseg], ring_verts[ir + 1][inext], ring_verts[ir][inext]))
+    bm.faces.new(list(reversed(ring_verts[0])))
+    bm.faces.new(ring_verts[-1])
+    for f in bm.faces:
+        f.smooth = True
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    apply_box_uv(bm, scale=0.28)
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(mats["Mat_Cave_Basalt"])
+    link_obj(obj, col, parent)
+    return obj
+
+
+def _create_fractured_cliff_boulder(name: str, col, mats, rx: float, ry: float, rz: float, seed: float, parent=None):
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=12, radius=1.0)
+    for v in bm.verts:
+        p0 = Vector((v.co.x * rx, v.co.y * ry, v.co.z * rz))
+        n = v.co.normalized()
+        d = _rock_disp(p0, seed, amp=min(rx, ry, rz) * 0.34, freq=0.42, voronoi_w=0.68)
+        p = p0 + n * d
+        # Ground bottom slightly flat at z=0 after shifting up
+        if p.z < -rz * 0.42:
+            p.z = -rz * 0.42 + (p.z + rz * 0.42) * 0.2
+        v.co = Vector((p.x, p.y, p.z + rz * 0.42))
+    for f in bm.faces:
+        f.smooth = True
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    apply_box_uv(bm, scale=0.24)
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(mats["Mat_Cave_Basalt"])
+    link_obj(obj, col, parent)
+    return obj
+
+
+def _orient_shell_normals(inner_faces: list, outer_faces: list, ref_center_fn):
+    """Mathematically guarantee inner faces point INWARD toward cavern centerline and outer faces OUTWARD."""
+    for f in inner_faces:
+        f.normal_update()
+        fc = f.calc_center_median()
+        to_inside = ref_center_fn(fc) - fc
+        if f.normal.dot(to_inside) < 0.0:
+            f.normal_flip()
+    for f in outer_faces:
+        f.normal_update()
+        fc = f.calc_center_median()
+        to_outside = fc - ref_center_fn(fc)
+        if f.normal.dot(to_outside) < 0.0:
+            f.normal_flip()
+
+
+def _loft_double_arch_shell(
+    name: str,
+    col,
+    mats,
+    inner_pts: list[list[Vector]],
+    outer_pts: list[list[Vector]],
+    ref_center_fn,
+    cap_wings: bool = True,
+    parent=None,
+):
+    """Build closed double-walled rock shell mesh with guaranteed inward/outward normals."""
+    ny = len(inner_pts)
+    nu = len(inner_pts[0])
+    bm = bmesh.new()
+    vi = [[bm.verts.new(inner_pts[iy][iu]) for iu in range(nu)] for iy in range(ny)]
+    vo = [[bm.verts.new(outer_pts[iy][iu]) for iu in range(nu)] for iy in range(ny)]
+
+    inner_faces = []
+    outer_faces = []
+
+    for iy in range(ny - 1):
+        for iu in range(nu - 1):
+            inner_faces.append(bm.faces.new((vi[iy][iu], vi[iy][iu + 1], vi[iy + 1][iu + 1], vi[iy + 1][iu])))
+            outer_faces.append(bm.faces.new((vo[iy][iu], vo[iy + 1][iu], vo[iy + 1][iu + 1], vo[iy][iu + 1])))
+
+    # Front & Back rims: face outward from mouth/tunnel end
+    for iu in range(nu - 1):
+        f_front = bm.faces.new((vi[0][iu], vo[0][iu], vo[0][iu + 1], vi[0][iu + 1]))
+        f_front.normal_update()
+        if f_front.normal.y < 0.0:
+            f_front.normal_flip()
+        f_back = bm.faces.new((vi[ny - 1][iu], vi[ny - 1][iu + 1], vo[ny - 1][iu + 1], vo[ny - 1][iu]))
+        f_back.normal_update()
+        if f_back.normal.y > 0.0:
+            f_back.normal_flip()
+
+    if cap_wings:
+        for iy in range(ny - 1):
+            f_l = bm.faces.new((vi[iy][0], vi[iy + 1][0], vo[iy + 1][0], vo[iy][0]))
+            f_l.normal_update()
+            if f_l.normal.z > 0.2:
+                f_l.normal_flip()
+            f_r = bm.faces.new((vi[iy][nu - 1], vo[iy][nu - 1], vo[iy + 1][nu - 1], vi[iy + 1][nu - 1]))
+            f_r.normal_update()
+            if f_r.normal.z > 0.2:
+                f_r.normal_flip()
+
+    _orient_shell_normals(inner_faces, outer_faces, ref_center_fn)
+    for f in bm.faces:
+        f.smooth = True
+    apply_box_uv(bm, scale=0.26)
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(mats["Mat_Cave_Basalt"])
+    link_obj(obj, col, parent)
+    return obj
+
+
+def _create_rock_floor(name: str, col, mats, nx: int, ny: int, eval_xy, clear_half_w: float, seed: float, solid_skirt: bool = False, parent=None):
+    """Build organic basalt cave floor with explicit +Z upward normals & optional solid underground skirt."""
+    bm = bmesh.new()
+    top_grid = []
+    for iy in range(ny):
+        ty = iy / (ny - 1)
+        row = []
+        for ix in range(nx):
+            tx = (ix / (nx - 1)) * 2.0 - 1.0  # -1..+1
+            x, y, cx, edge_raise, front_taper = eval_xy(tx, ty)
+            dist_center = abs(x - cx)
+            if dist_center <= clear_half_w * 0.78:
+                z = 0.014 * _rock_disp(Vector((x, y, 0.0)), seed, amp=1.0, freq=0.55, voronoi_w=0.35)
+            else:
+                edge_t = min(1.0, (dist_center - clear_half_w * 0.78) / max(0.5, clear_half_w * 0.45))
+                z = edge_raise * (edge_t ** 1.3) + 0.06 * _rock_disp(Vector((x, y, 0.0)), seed, amp=1.0, freq=0.6)
+            z -= front_taper
+            row.append(bm.verts.new((x, y, z)))
+        top_grid.append(row)
+
+    for iy in range(ny - 1):
+        for ix in range(nx - 1):
+            f = bm.faces.new((top_grid[iy][ix], top_grid[iy][ix + 1], top_grid[iy + 1][ix + 1], top_grid[iy + 1][ix]))
+            f.normal_update()
+            if f.normal.z < 0.0:
+                f.normal_flip()
+
+    if solid_skirt:
+        bot_grid = [[bm.verts.new((top_grid[iy][ix].co.x, top_grid[iy][ix].co.y, top_grid[iy][ix].co.z - 0.65)) for ix in range(nx)] for iy in range(ny)]
+        for ix in range(nx - 1):
+            f1 = bm.faces.new((top_grid[0][ix], bot_grid[0][ix], bot_grid[0][ix + 1], top_grid[0][ix + 1]))
+            f1.normal_update()
+            if f1.normal.y < 0.0:
+                f1.normal_flip()
+            f2 = bm.faces.new((top_grid[ny - 1][ix], top_grid[ny - 1][ix + 1], bot_grid[ny - 1][ix + 1], bot_grid[ny - 1][ix]))
+            f2.normal_update()
+            if f2.normal.y > 0.0:
+                f2.normal_flip()
+
+    for f in bm.faces:
+        f.smooth = True
+    apply_box_uv(bm, scale=0.26)
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(mats["Mat_Cave_Basalt"])
+    link_obj(obj, col, parent)
+    return obj
+
+
 # ==============================================================================
-# 3. CAVE MODULAR KIT (JAGGED VOLCANIC BASALT)
+# 3. CAVE MODULAR KIT (ORGANIC SCULPTED VOLCANIC CAVERNS, ZERO BOXY SHAPES)
 # ==============================================================================
 def build_cave_modular_kit(mats):
+    """
+    Build all organic basalt cave pieces facing +Y (outside) and extending along -Y (into cave),
+    which maps directly to Unity +Z with zero 180-degree flips under FBX (-Z Forward, Y Up).
+    """
     col = make_collection("03_Cave_ModularKit")
 
-    # A. Cave Entrance Arch at (0, 0, 0): 6.0m wide x 4.5m tall clear opening
-    arch_root = create_empty("Kit_Cave_EntranceArch", col, (0, 0, 0))
-    create_displaced_rock_box("Rock_Arch_L", col, mats, "Mat_Cave_Basalt", -5.6, -3.1, -1.6, 1.6, 0.0, 6.8, subdiv=3, disp_amp=0.14, seed=11, parent=arch_root)
-    create_displaced_rock_box("Rock_Arch_R", col, mats, "Mat_Cave_Basalt", 3.1, 5.6, -1.6, 1.6, 0.0, 6.8, subdiv=3, disp_amp=0.14, seed=12, parent=arch_root)
-    create_displaced_rock_box("Rock_Arch_Top", col, mats, "Mat_Cave_Basalt", -5.6, 5.6, -1.7, 1.7, 4.5, 7.6, subdiv=3, disp_amp=0.16, seed=13, parent=arch_root)
+    # A. Cave_OrganicMouth at (0, 0, 0): Broad fractured basalt cliff massif (NOT a circular arch)
+    mouth_root = create_empty("Kit_Cave_OrganicMouth", col, (0, 0, 0))
+    ny_m, nu_m = 16, 42
+    m_in, m_out = [], []
+    for iy in range(ny_m):
+        ty = iy / (ny_m - 1)  # 0 at outer +2.4m -> 1 at back -3.6m
+        y_base = 2.4 - ty * 6.0
+        front_t = max(0.0, (y_base + 1.4) / 3.8)
+        row_in, row_out = [], []
+        for iu in range(nu_m):
+            u = iu / (nu_m - 1)
+            ang = -0.06 * math.pi + u * 1.12 * math.pi
+            ca, sa = math.cos(ang), math.sin(ang)
 
-    # B. Tunnel Straight at (20, 0, 0): 10m long, 5.8m wide x 4.4m tall clear
-    tun_s = create_empty("Kit_Cave_Tunnel_Straight", col, (20, 0, 0))
-    create_box("Floor_Tunnel_S", col, mats, "Mat_Cave_Basalt", -3.4, 3.4, -5.0, 5.0, -0.45, 0.02, bevel_w=0.03, parent=tun_s)
-    create_displaced_rock_box("Wall_Tunnel_SL", col, mats, "Mat_Cave_Basalt", -4.6, -3.0, -5.0, 5.0, 0.0, 4.8, subdiv=3, disp_amp=0.12, seed=21, parent=tun_s)
-    create_displaced_rock_box("Wall_Tunnel_SR", col, mats, "Mat_Cave_Basalt", 3.0, 4.6, -5.0, 5.0, 0.0, 4.8, subdiv=3, disp_amp=0.12, seed=22, parent=tun_s)
-    create_displaced_rock_box("Roof_Tunnel_S", col, mats, "Mat_Cave_Basalt", -4.6, 4.6, -5.0, 5.0, 4.4, 6.2, subdiv=3, disp_amp=0.14, seed=23, parent=tun_s)
-    for si, sy in enumerate((-3.0, 0.5, 3.2)):
-        sx = -1.8 if si % 2 == 0 else 1.9
-        create_cylinder(f"Trim_Stalactite_S{si}", col, mats, "Mat_Cave_Basalt", (sx, sy, 4.05), 0.04, 0.24, 0.85, segments=8, bevel_w=0.0, parent=tun_s)
+            # Asymmetrical jagged fissure throat (clear >= 6.5m wide x 4.6m tall)
+            asym_x = -0.24 + 0.28 * math.sin(u * 2.0 * math.pi)
+            rx_in = (3.55 + 0.85 * (front_t ** 1.15)) * (1.0 + 0.08 * math.sin(ang * 3.0))
+            rz_in = (4.85 + 0.45 * front_t) * (1.0 + 0.07 * math.cos(ang * 2.0))
+            brow_jut = 1.25 * (front_t ** 1.3) * max(0.0, sa)
 
-    # C. Tunnel Curve at (40, 0, 0): 9m gentle curved basalt tunnel
-    tun_c = create_empty("Kit_Cave_Tunnel_Curve", col, (40, 0, 0))
-    for seg_i, (cx, cy, yaw) in enumerate(((0.0, -3.0, 0.0), (0.6, 0.0, -14.0), (1.8, 3.0, -28.0))):
-        sub = create_empty(f"CurveSeg_{seg_i}", col, (cx, cy, 0.0), rot_euler=(0.0, 0.0, math.radians(yaw)), parent=tun_c)
-        create_box(f"Floor_Tunnel_C{seg_i}", col, mats, "Mat_Cave_Basalt", -3.4, 3.4, -1.8, 1.8, -0.45, 0.02, bevel_w=0.03, parent=sub)
-        create_displaced_rock_box(f"Wall_Tunnel_CL{seg_i}", col, mats, "Mat_Cave_Basalt", -4.6, -3.0, -1.8, 1.8, 0.0, 4.8, subdiv=2, disp_amp=0.10, seed=30 + seg_i, parent=sub)
-        create_displaced_rock_box(f"Wall_Tunnel_CR{seg_i}", col, mats, "Mat_Cave_Basalt", 3.0, 4.6, -1.8, 1.8, 0.0, 4.8, subdiv=2, disp_amp=0.10, seed=40 + seg_i, parent=sub)
-        create_displaced_rock_box(f"Roof_Tunnel_C{seg_i}", col, mats, "Mat_Cave_Basalt", -4.6, 4.6, -1.8, 1.8, 4.4, 6.2, subdiv=2, disp_amp=0.12, seed=50 + seg_i, parent=sub)
+            p_in = Vector((asym_x + rx_in * ca, y_base + brow_jut, max(-0.45, rz_in * sa)))
+            d_in = _rock_disp(p_in, seed=101.0, amp=0.40 + 0.18 * front_t, freq=0.36, voronoi_w=0.62)
+            n_xz = Vector((ca, 0.0, max(0.05, sa))).normalized()
+            p_in = p_in + n_xz * d_in
 
-    # D. Cave Chamber Arena at (70, 0, 0): 18m x 14m x 6.0m clear interior
-    cham = create_empty("Kit_Cave_Chamber_Arena", col, (70, 0, 0))
-    create_box("Floor_Cave_Chamber", col, mats, "Mat_Cave_Basalt", -10.5, 10.5, -8.5, 8.5, -0.60, 0.02, bevel_w=0.04, parent=cham)
-    # South wall with 6m wide x 4.5m tall entry mouth (X in [-3.0, 3.0])
-    create_displaced_rock_box("Wall_Chamber_SL", col, mats, "Mat_Cave_Basalt", -10.5, -3.1, -8.5, -6.8, 0.0, 6.6, subdiv=3, disp_amp=0.14, seed=61, parent=cham)
-    create_displaced_rock_box("Wall_Chamber_SR", col, mats, "Mat_Cave_Basalt", 3.1, 10.5, -8.5, -6.8, 0.0, 6.6, subdiv=3, disp_amp=0.14, seed=62, parent=cham)
-    create_displaced_rock_box("Lintel_Chamber_S", col, mats, "Mat_Cave_Basalt", -3.2, 3.2, -8.5, -6.8, 4.5, 6.8, subdiv=2, disp_amp=0.12, seed=63, parent=cham)
-    # North, West, East, Vaulted Ceiling
-    create_displaced_rock_box("Wall_Chamber_N", col, mats, "Mat_Cave_Basalt", -10.5, 10.5, 6.8, 8.8, 0.0, 6.8, subdiv=3, disp_amp=0.16, seed=64, parent=cham)
-    create_displaced_rock_box("Wall_Chamber_W", col, mats, "Mat_Cave_Basalt", -10.8, -8.8, -8.5, 8.5, 0.0, 6.8, subdiv=3, disp_amp=0.16, seed=65, parent=cham)
-    create_displaced_rock_box("Wall_Chamber_E", col, mats, "Mat_Cave_Basalt", 8.8, 10.8, -8.5, 8.5, 0.0, 6.8, subdiv=3, disp_amp=0.16, seed=66, parent=cham)
-    create_displaced_rock_box("Roof_Chamber_Vault", col, mats, "Mat_Cave_Basalt", -10.8, 10.8, -8.8, 8.8, 6.0, 8.4, subdiv=4, disp_amp=0.22, seed=67, parent=cham)
-    for si, (sx, sy) in enumerate(((-6.2, -3.5), (6.0, -3.2), (-5.5, 4.2), (5.8, 4.0), (0.0, 4.8))):
-        create_cylinder(f"Trim_Stalactite_C{si}", col, mats, "Mat_Cave_Basalt", (sx, sy, 5.2), 0.05, 0.34, 1.6, segments=8, bevel_w=0.0, parent=cham)
+            dx_c = p_in.x / 3.35
+            dz_c = max(0.0, p_in.z - 0.85) / 3.85
+            r_norm = math.hypot(dx_c, dz_c)
+            if r_norm < 1.0 and p_in.z > 0.05:
+                push = 1.02 - r_norm
+                p_in.x += (1.0 if p_in.x >= 0 else -1.0) * push * 1.1
+                p_in.z += push * 1.2
 
-    # E. 4 Mossy Volcanic Boulder Variants
-    for bi, (rx, ry, rz, seed) in enumerate(((1.8, 1.5, 1.4, 71), (2.8, 2.2, 1.9, 72), (3.4, 2.6, 2.4, 73), (2.2, 3.0, 1.7, 74)), start=1):
-        b_emp = create_empty(f"Kit_Rock_Volcanic_0{bi}", col, (95 + bi * 12, 0, 0))
-        create_boulder(f"Rock_Volcanic_0{bi}", col, mats, "Mat_Cave_Basalt", rx, ry, rz, seed, parent=b_emp)
+            # Outer cliff massif flares horizontally wide into fractured cheeks (±10.5m) & slopes back into ridge
+            cheek_w = (1.0 - max(0.0, sa) * 0.72) * (2.6 + 3.2 * (1.0 - front_t * 0.35))
+            brow_h = max(0.0, sa) * (2.1 + 1.8 * (1.0 - front_t))
+            disp_o = _rock_disp(Vector((p_in.x * 0.7, y_base, p_in.z)), seed=119.0, amp=0.55, freq=0.22, voronoi_w=0.58)
+            ox = p_in.x + (1.0 if ca >= 0 else -1.0) * (1.35 + cheek_w * abs(ca) + max(-0.25, disp_o))
+            oz = p_in.z + brow_h + 0.65 + max(-0.20, disp_o * 0.6)
+            # Taper massif smoothly upward and back into cliff wall instead of thin rainbow ring
+            oy = p_in.y - (1.85 * (1.0 - front_t * 0.45) + 1.6 * (1.0 - sa) * abs(ca))
+            if sa < 0.14:
+                p_in.z = min(p_in.z, -0.45)
+                oz = -1.40
+            p_out = Vector((ox, oy, oz))
+
+            row_in.append(p_in)
+            row_out.append(p_out)
+        m_in.append(row_in)
+        m_out.append(row_out)
+
+    _loft_double_arch_shell("Cave_OrganicMouth", col, mats, m_in, m_out, lambda p: Vector((0.0, p.y, 1.8)), cap_wings=True, parent=mouth_root)
+    _create_rock_floor(
+        "Floor_CaveMouth", col, mats, 14, 12,
+        lambda tx, ty: (tx * 4.8, 3.6 - ty * 7.2, 0.0, 0.24, max(0.0, (0.28 - ty) * 0.45)),
+        clear_half_w=3.2, seed=131.0, solid_skirt=True, parent=mouth_root,
+    )
+    for si, (sx, sy, sz, slen) in enumerate((
+        (-2.1, 2.2, 4.65, 0.85), (-0.9, 2.7, 5.00, 0.95), (0.6, 2.6, 4.95, 0.90),
+        (2.0, 2.0, 4.60, 0.80), (0.0, 0.2, 4.80, 0.72),
+    )):
+        _create_organic_stalactite(f"Stalactite_Mouth_0{si+1}", col, mats, (sx, sy, sz), 0.26, slen, 210 + si, parent=mouth_root)
+
+    # B. Cave_OrganicTunnel at (30, 0, 0): Deeply curved 14m irregular lava-tube passage (bend = 2.55m)
+    tun_root = create_empty("Kit_Cave_OrganicTunnel", col, (30, 0, 0))
+    ny_t, nu_t = 26, 34
+    t_in, t_out = [], []
+    def _tun_cx(y_val: float) -> float:
+        tc = max(0.0, min(1.0, -y_val / 14.0))
+        return 2.55 * math.sin(math.pi * tc)
+
+    for iy in range(ny_t):
+        u_y = iy / (ny_t - 1)
+        y = 1.0 - u_y * 16.0  # +1.0 -> -15.0 (14m active span 0..-14, 1m overlap each end)
+        cx = _tun_cx(y)
+        rx_base = 3.30 + 0.35 * math.sin(y * 0.48)
+        rz_base = 4.92 + 0.36 * math.cos(y * 0.39 + 0.4)
+        row_in, row_out = [], []
+        for iu in range(nu_t):
+            u = iu / (nu_t - 1)
+            ang = -0.05 * math.pi + u * 1.10 * math.pi
+            ca, sa = math.cos(ang), math.sin(ang)
+
+            shelf = 0.32 * math.exp(-((sa - 0.22) / 0.14) ** 2)
+            p_base = Vector((cx + (rx_base - shelf * 0.5) * ca, y, max(-0.40, rz_base * sa)))
+            d_in = _rock_disp(p_base, seed=203.0, amp=0.44, freq=0.34, voronoi_w=0.60)
+            n_xz = Vector((ca, 0.0, max(0.05, sa))).normalized()
+            p_in = p_base + n_xz * d_in
+
+            dx_c = (p_in.x - cx) / 2.82
+            dz_c = max(0.0, p_in.z - 0.78) / 3.88
+            r_norm = math.hypot(dx_c, dz_c)
+            if r_norm < 1.0 and p_in.z > 0.05:
+                push = 1.02 - r_norm
+                p_in.x += (1.0 if p_in.x >= cx else -1.0) * push * 1.05
+                p_in.z += push * 1.15
+
+            thick = 1.78 + 0.35 * abs(ca)
+            d_out = _rock_disp(p_in + n_xz * thick, seed=227.0, amp=0.65, freq=0.25, voronoi_w=0.55)
+            p_out = p_in + n_xz * (thick + max(-0.25, d_out))
+            if sa < 0.06:
+                p_in.z = min(p_in.z, -0.40)
+                p_out.z = min(p_out.z, -0.80)
+
+            row_in.append(p_in)
+            row_out.append(p_out)
+        t_in.append(row_in)
+        t_out.append(row_out)
+
+    _loft_double_arch_shell("Cave_OrganicTunnel", col, mats, t_in, t_out, lambda p: Vector((_tun_cx(p.y), p.y, 1.8)), cap_wings=True, parent=tun_root)
+    _create_rock_floor(
+        "Floor_CaveTunnel", col, mats, 12, 22,
+        lambda tx, ty: (_tun_cx(1.0 - ty * 16.0) + tx * 3.7, 1.0 - ty * 16.0, _tun_cx(1.0 - ty * 16.0), 0.26, 0.0),
+        clear_half_w=2.7, seed=241.0, solid_skirt=False, parent=tun_root,
+    )
+    for si in range(10):
+        sy = -0.5 - si * 1.38
+        scx = _tun_cx(sy) + (-1.35 if si % 2 == 0 else 1.45)
+        _create_organic_stalactite(f"Stalactite_Tun_{si+1:02d}", col, mats, (scx, sy, 4.42), 0.22, 0.72 + (si % 3) * 0.14, 310 + si, parent=tun_root)
+
+    # C. Cave_OrganicChamber at (75, 0, 0): 20m x 16m x 7m vaulted subterranean cavern dome
+    cham_root = create_empty("Kit_Cave_OrganicChamber", col, (75, 0, 0))
+    cy_center = -8.9
+    rx_d, ry_d, rz_d = 11.4, 10.2, 7.65
+    nu_c, nv_c = 46, 15  # nv from base floor (-0.04*pi) to apex (0.5*pi)
+    d_in = [[None] * nu_c for _ in range(nv_c)]
+    d_out = [[None] * nu_c for _ in range(nv_c)]
+    for iv in range(nv_c):
+        v_t = iv / (nv_c - 1)
+        elev = -0.04 * math.pi + v_t * (0.535 * math.pi)
+        ce, se = math.cos(elev), math.sin(elev)
+        for iu in range(nu_c):
+            phi = (2.0 * math.pi * iu) / nu_c
+            cp, sp = math.cos(phi), math.sin(phi)
+            # Organic asymmetrical lobe modulation
+            lobe = 1.0 + 0.07 * math.sin(phi * 3.0 + 0.5) + 0.05 * math.cos(phi * 5.0 - 0.8)
+            p_base = Vector((rx_d * lobe * ce * cp, cy_center + ry_d * lobe * ce * sp, max(-0.45, rz_d * se)))
+            n_out = Vector((ce * cp, ce * sp, max(0.08, se))).normalized()
+            disp = _rock_disp(p_base, seed=401.0, amp=0.58 * (0.65 + 0.35 * math.sin(elev)), freq=0.26, voronoi_w=0.60)
+            p_in = p_base + n_out * disp
+
+            # Keep front entry throat clear (y > -3.5, |x| < 3.6, z < 5.0)
+            if p_in.y > -3.8 and abs(p_in.x) < 4.2 and p_in.z < 5.3 and p_in.z > 0.05:
+                dx_p = p_in.x / 3.38
+                dz_p = max(0.0, p_in.z - 0.75) / 4.05
+                rn = math.hypot(dx_p, dz_p)
+                if rn < 1.0:
+                    p_in.x += (1.0 if p_in.x >= 0 else -1.0) * (1.02 - rn) * 1.1
+                    p_in.z += (1.02 - rn) * 1.2
+
+            thick = 2.15 + 0.45 * ce
+            d2 = _rock_disp(p_in + n_out * thick, seed=419.0, amp=0.85, freq=0.20, voronoi_w=0.55)
+            p_out = p_in + n_out * (thick + max(-0.25, d2))
+            if iv == 0:
+                p_in.z = -0.42
+                p_out.z = -0.75
+            d_in[iv][iu] = p_in
+            d_out[iv][iu] = p_out
+
+    kept = [[False] * nu_c for _ in range(nv_c - 1)]
+    for iv in range(nv_c - 1):
+        for iu in range(nu_c):
+            inext = (iu + 1) % nu_c
+            c = (d_in[iv][iu] + d_in[iv][inext] + d_in[iv + 1][inext] + d_in[iv + 1][iu]) * 0.25
+            # Open doorway facing +Y into tunnel
+            if c.y > -2.3 and abs(c.x) < 3.45 and c.z < 4.75:
+                kept[iv][iu] = False
+            else:
+                kept[iv][iu] = True
+
+    bm_c = bmesh.new()
+    vc_in = [[bm_c.verts.new(d_in[iv][iu]) for iu in range(nu_c)] for iv in range(nv_c)]
+    vc_out = [[bm_c.verts.new(d_out[iv][iu]) for iu in range(nu_c)] for iv in range(nv_c)]
+
+    ch_inner_faces = []
+    ch_outer_faces = []
+    for iv in range(nv_c - 1):
+        for iu in range(nu_c):
+            if not kept[iv][iu]:
+                continue
+            inext = (iu + 1) % nu_c
+            # Inner dome ceiling/walls
+            ch_inner_faces.append(bm_c.faces.new((vc_in[iv][iu], vc_in[iv + 1][iu], vc_in[iv + 1][inext], vc_in[iv][inext])))
+            # Outer hillside cap
+            ch_outer_faces.append(bm_c.faces.new((vc_out[iv][iu], vc_out[iv][inext], vc_out[iv + 1][inext], vc_out[iv + 1][iu])))
+
+            # Stitch portal & floor rim transitions watertightly
+            if iv == 0 or not kept[iv - 1][iu]:
+                bm_c.faces.new((vc_in[iv][iu], vc_in[iv][inext], vc_out[iv][inext], vc_out[iv][iu]))
+            if iv < nv_c - 2 and not kept[iv + 1][iu]:
+                bm_c.faces.new((vc_in[iv + 1][inext], vc_in[iv + 1][iu], vc_out[iv + 1][iu], vc_out[iv + 1][inext]))
+            iprev = (iu - 1) % nu_c
+            if not kept[iv][iprev]:
+                bm_c.faces.new((vc_in[iv + 1][iu], vc_in[iv][iu], vc_out[iv][iu], vc_out[iv + 1][iu]))
+            if not kept[iv][inext]:
+                bm_c.faces.new((vc_in[iv][inext], vc_in[iv + 1][inext], vc_out[iv + 1][inext], vc_out[iv][inext]))
+
+    # Apex cap if top ring wasn't portal-cut
+    ch_inner_faces.append(bm_c.faces.new([vc_in[-1][iu] for iu in range(nu_c)]))
+    ch_outer_faces.append(bm_c.faces.new(list(reversed([vc_out[-1][iu] for iu in range(nu_c)]))))
+
+    _orient_shell_normals(ch_inner_faces, ch_outer_faces, lambda p: Vector((0.0, cy_center, 2.2)))
+    for f in bm_c.faces:
+        f.smooth = True
+    apply_box_uv(bm_c, scale=0.25)
+
+    m_ch = bpy.data.meshes.new("Cave_OrganicChamber")
+    bm_c.to_mesh(m_ch)
+    bm_c.free()
+    o_ch = bpy.data.objects.new("Cave_OrganicChamber", m_ch)
+    o_ch.data.materials.append(mats["Mat_Cave_Basalt"])
+    link_obj(o_ch, col, cham_root)
+
+    # Throat connector collar bridging Tunnel exit (y=+1.2) -> Chamber entry (y=-1.4) cleanly
+    c_in, c_out = [], []
+    for iy in range(6):
+        ty = iy / 5.0
+        y = 1.4 - ty * 2.8
+        row_i, row_o = [], []
+        for iu in range(20):
+            ang = -0.05 * math.pi + (iu / 19.0) * 1.10 * math.pi
+            ca, sa = math.cos(ang), math.sin(ang)
+            pb = Vector((3.48 * ca, y, max(-0.40, 4.95 * sa)))
+            di = _rock_disp(pb, seed=457.0, amp=0.25, freq=0.45, voronoi_w=0.5)
+            n_xz = Vector((ca, 0.0, max(0.05, sa))).normalized()
+            pi_v = pb + n_xz * max(-0.08, di)
+            po_v = pi_v + n_xz * 1.9
+            row_i.append(pi_v)
+            row_o.append(po_v)
+        c_in.append(row_i)
+        c_out.append(row_o)
+    _loft_double_arch_shell("Cave_ChamberThroatCollar", col, mats, c_in, c_out, lambda p: Vector((0.0, p.y, 1.8)), cap_wings=True, parent=cham_root)
+
+    # Flat navigable basalt chamber floor + entry threshold apron
+    _create_rock_floor(
+        "Floor_CaveChamber", col, mats, 22, 20,
+        lambda tx, ty: (tx * 11.4, 1.4 - ty * 20.6, 0.0, 0.30 if (1.4 - ty * 20.6) < -1.5 else 0.22, 0.0),
+        clear_half_w=(9.2), seed=463.0, parent=cham_root,
+    )
+
+    # 2 sculpted volcanic basalt cover pillars inside chamber (leaving wide combat lanes)
+    _create_organic_pillar("Pillar_Cave_01", col, mats, (-4.8, -7.8, 0.0), 7.2, 0.88, seed=501.0, parent=cham_root)
+    _create_organic_pillar("Pillar_Cave_02", col, mats, (5.0, -11.5, 0.0), 7.2, 0.92, seed=509.0, parent=cham_root)
+
+    # 16 ceiling stalactites (z >= 5.25m)
+    stal_pts = [
+        (-7.0, -5.0, 6.2), (6.8, -4.8, 6.1), (-8.2, -9.2, 6.0), (8.0, -8.5, 6.2),
+        (-6.2, -13.5, 6.1), (6.5, -13.8, 6.0), (-3.0, -15.5, 6.4), (3.2, -15.2, 6.4),
+        (0.0, -12.0, 7.1), (-2.5, -8.5, 7.0), (2.8, -7.0, 6.9), (-4.0, -3.5, 6.0),
+        (4.2, -3.4, 6.0), (0.0, -5.5, 6.7), (-1.5, -17.0, 5.7), (1.8, -16.8, 5.8),
+    ]
+    for si, (sx, sy, sz) in enumerate(stal_pts):
+        _create_organic_stalactite(f"Stalactite_Cham_{si+1:02d}", col, mats, (sx, sy, sz), 0.30, 1.05 + (si % 4) * 0.22, 600 + si, parent=cham_root)
+
+    # 8 peripheral stalagmite clusters along outer cavern walls (well clear of central arena)
+    stag_pts = [
+        (-9.2, -5.8, 1.8), (9.1, -6.0, 1.7), (-9.8, -9.5, 2.2), (9.6, -9.8, 2.0),
+        (-8.6, -13.8, 1.9), (8.5, -14.0, 2.1), (-5.2, -16.8, 1.6), (5.0, -16.9, 1.8),
+    ]
+    for si, (sx, sy, sh) in enumerate(stag_pts):
+        _create_organic_stalagmite(f"Stalagmite_Cham_{si+1:02d}", col, mats, (sx, sy, 0.0), 0.52, sh, 700 + si, parent=cham_root)
+
+    # D. CliffBoulders_Large_01..04 (massive fractured volcanic cliff-face boulders, 4m–9m wide)
+    for bi, (rx, ry, rz, seed) in enumerate(
+        ((2.5, 2.0, 1.8, 811.0), (3.4, 2.7, 2.3, 823.0), (4.2, 3.1, 2.7, 839.0), (4.6, 3.5, 2.9, 857.0)),
+        start=1,
+    ):
+        b_emp = create_empty(f"Kit_CliffBoulders_Large_0{bi}", col, (115 + (bi - 1) * 15, 0, 0))
+        _create_fractured_cliff_boulder(f"CliffBoulders_Large_0{bi}", col, mats, rx, ry, rz, seed, parent=b_emp)
 
 
 # ==============================================================================
@@ -1008,7 +1520,7 @@ def export_collection_fbx(col_name: str, out_fbx: Path):
         axis_forward="-Z",
         axis_up="Y",
         use_mesh_modifiers=True,
-        mesh_smooth_type="OFF",
+        mesh_smooth_type="FACE",
         bake_space_transform=False,
     )
     print(

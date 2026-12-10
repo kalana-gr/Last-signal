@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using LastSignal.World;
+using Unity.AI.Navigation;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
@@ -81,10 +83,10 @@ namespace LastSignal.Editor
             GameObject pfShip = BuildSinglePrefab("Landmark_AbandonedShip_SSHorizon.fbx", "PF_Landmark_SSHorizon", "BLDG_SSHorizon_Ship", "SS Horizon Wreck", new Vector3(50f, 18f, 26f));
 
             BuildCaveKitPrefabs(
-                out GameObject pfCaveArch,
+                out GameObject pfCaveMouth,
                 out GameObject pfCaveTunnel,
                 out GameObject pfCaveChamber,
-                out GameObject[] pfRocks);
+                out GameObject[] pfCliffBoulders);
 
             BuildExplorationPrefabs(
                 out GameObject pfBeacon,
@@ -105,15 +107,19 @@ namespace LastSignal.Editor
                 return;
             }
 
+            RestoreBaseHeightmapAroundCaves(terrain);
             ResetTerrainHoles(terrain.terrainData);
             AssembleWorldLandmarks(
                 terrain, pfParachute, pfPlane, pfShip,
-                pfCaveArch, pfCaveTunnel, pfCaveChamber, pfRocks,
+                pfCaveMouth, pfCaveTunnel, pfCaveChamber, pfCliffBoulders,
                 pfBeacon, pfTruck, pfCamp,
                 pfWashedCrate, pfOilDrum, pfLifeRing, pfPierPiling);
             CleanupDuplicateSceneObjects();
+            EditorUtility.SetDirty(terrain.terrainData);
+            AssetDatabase.SaveAssets();
+            BakeWorldNavMeshInScene();
 
-            // 5. Verify Interactive Parts & 1.8m Capsule Clearances
+            // 5. Verify Interactive Parts, Zero Protruding Cave Shell & 1.8m Capsule Clearances
             VerifyStage4A(terrain);
 
             AssetDatabase.SaveAssets();
@@ -423,23 +429,37 @@ namespace LastSignal.Editor
         }
 
         private static void BuildCaveKitPrefabs(
-            out GameObject pfArch,
+            out GameObject pfMouth,
             out GameObject pfTunnel,
             out GameObject pfChamber,
-            out GameObject[] pfRocks)
+            out GameObject[] pfCliffBoulders)
         {
+            string[] obsoletePrefabs =
+            {
+                "PF_Cave_EntranceArch", "PF_Cave_Tunnel_Straight", "PF_Cave_Tunnel_Curve",
+                "PF_Cave_Chamber_Arena", "PF_Rock_Volcanic_01", "PF_Rock_Volcanic_02",
+                "PF_Rock_Volcanic_03", "PF_Rock_Volcanic_04"
+            };
+            foreach (string oldName in obsoletePrefabs)
+            {
+                string oldPath = $"{PrefabsDir}/{oldName}.prefab";
+                if (File.Exists(oldPath))
+                {
+                    AssetDatabase.DeleteAsset(oldPath);
+                }
+            }
+
             GameObject fbx = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/Landmark_Cave_ModularKit.fbx");
             GameObject tmp = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
             try
             {
-                pfArch = ExtractKit(tmp.transform, "Kit_Cave_EntranceArch", "PF_Cave_EntranceArch");
-                pfTunnel = ExtractKit(tmp.transform, "Kit_Cave_Tunnel_Straight", "PF_Cave_Tunnel_Straight");
-                ExtractKit(tmp.transform, "Kit_Cave_Tunnel_Curve", "PF_Cave_Tunnel_Curve");
-                pfChamber = ExtractKit(tmp.transform, "Kit_Cave_Chamber_Arena", "PF_Cave_Chamber_Arena");
-                pfRocks = new GameObject[4];
+                pfMouth = ExtractKit(tmp.transform, "Kit_Cave_OrganicMouth", "PF_Cave_OrganicMouth");
+                pfTunnel = ExtractKit(tmp.transform, "Kit_Cave_OrganicTunnel", "PF_Cave_OrganicTunnel");
+                pfChamber = ExtractKit(tmp.transform, "Kit_Cave_OrganicChamber", "PF_Cave_OrganicChamber");
+                pfCliffBoulders = new GameObject[4];
                 for (int i = 0; i < 4; i++)
                 {
-                    pfRocks[i] = ExtractKit(tmp.transform, $"Kit_Rock_Volcanic_0{i + 1}", $"PF_Rock_Volcanic_0{i + 1}");
+                    pfCliffBoulders[i] = ExtractKit(tmp.transform, $"Kit_CliffBoulders_Large_0{i + 1}", $"PF_CliffBoulder_Large_0{i + 1}");
                 }
             }
             finally
@@ -498,12 +518,104 @@ namespace LastSignal.Editor
             // Preserve the imported FBX localRotation and localScale so Z-up/Y-up axis mapping stays intact
             clone.transform.localRotation = child.localRotation;
             clone.transform.localScale = child.localScale;
-            AddLandmarkColliders(wrapper);
+            if (prefabName.StartsWith("PF_Cave_", StringComparison.Ordinal) ||
+                prefabName.StartsWith("PF_CliffBoulder_", StringComparison.Ordinal))
+            {
+                AddCaveColliders(wrapper, prefabName);
+            }
+            else
+            {
+                AddLandmarkColliders(wrapper);
+            }
 
             string path = $"{PrefabsDir}/{prefabName}.prefab";
             GameObject pf = PrefabUtility.SaveAsPrefabAsset(wrapper, path);
             Object.DestroyImmediate(wrapper);
             return pf;
+        }
+
+        private static void AddCaveColliders(GameObject wrapper, string prefabName)
+        {
+            if (prefabName.StartsWith("PF_CliffBoulder_", StringComparison.Ordinal))
+            {
+                foreach (MeshFilter mf in wrapper.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf.sharedMesh == null) continue;
+                    MeshCollider mc = mf.gameObject.AddComponent<MeshCollider>();
+                    mc.sharedMesh = mf.sharedMesh;
+                    mc.convex = true;
+                }
+                return;
+            }
+
+            if (prefabName == "PF_Cave_OrganicMouth")
+            {
+                AddBoxCol(wrapper, new Vector3(0f, -0.25f, 0.5f), new Vector3(7.6f, 0.5f, 6.2f));
+                AddBoxCol(wrapper, new Vector3(-4.4f, 3.0f, 0.2f), new Vector3(2.0f, 6.4f, 6.2f));
+                AddBoxCol(wrapper, new Vector3(4.4f, 3.0f, 0.2f), new Vector3(2.0f, 6.4f, 6.2f));
+                AddBoxCol(wrapper, new Vector3(0f, 5.5f, 0.1f), new Vector3(9.4f, 1.8f, 6.4f));
+                return;
+            }
+
+            if (prefabName == "PF_Cave_OrganicTunnel")
+            {
+                for (int i = 0; i < 9; i++)
+                {
+                    float zc = -0.2f + i * 1.80f;
+                    float t = Mathf.Clamp01(zc / 14.0f);
+                    float cx = -2.55f * Mathf.Sin(Mathf.PI * t);
+                    AddBoxCol(wrapper, new Vector3(cx, -0.25f, zc), new Vector3(6.2f, 0.5f, 2.25f));
+                    AddBoxCol(wrapper, new Vector3(cx - 3.65f, 2.4f, zc), new Vector3(1.8f, 5.2f, 2.25f));
+                    AddBoxCol(wrapper, new Vector3(cx + 3.65f, 2.4f, zc), new Vector3(1.8f, 5.2f, 2.25f));
+                    AddBoxCol(wrapper, new Vector3(cx, 5.35f, zc), new Vector3(8.8f, 1.6f, 2.25f));
+                }
+                return;
+            }
+
+            if (prefabName == "PF_Cave_OrganicChamber")
+            {
+                // Flat walkable combat floor + vaulted ceiling cap
+                AddBoxCol(wrapper, new Vector3(0f, -0.25f, 9.2f), new Vector3(22.4f, 0.5f, 20.6f));
+                AddBoxCol(wrapper, new Vector3(0f, 7.65f, 8.9f), new Vector3(22.4f, 1.3f, 20.4f));
+
+                // Oval perimeter wall BoxColliders leaving entry throat (|x| < 4.4, z < 1.2) open
+                const int ringCount = 14;
+                for (int i = 0; i < ringCount; i++)
+                {
+                    float a = (2f * Mathf.PI * i) / ringCount;
+                    float wx = 11.2f * Mathf.Cos(a);
+                    float wz = 8.9f + 10.1f * Mathf.Sin(a);
+                    if (wz < 1.3f && Mathf.Abs(wx) < 4.5f) continue;
+                    GameObject wallSeg = new GameObject($"Col_ChamberWall_{i:00}");
+                    wallSeg.transform.SetParent(wrapper.transform, false);
+                    wallSeg.transform.localPosition = new Vector3(wx, 3.6f, wz);
+                    Vector3 radial = new Vector3(wx, 0f, wz - 8.9f).normalized;
+                    wallSeg.transform.localRotation = Quaternion.LookRotation(radial, Vector3.up);
+                    BoxCollider bc = wallSeg.AddComponent<BoxCollider>();
+                    bc.size = new Vector3(5.8f, 7.6f, 2.0f);
+                }
+
+                // Flanking entry cheeks + throat brow lintel
+                AddBoxCol(wrapper, new Vector3(-4.4f, 3.4f, 0.2f), new Vector3(2.0f, 6.8f, 3.2f));
+                AddBoxCol(wrapper, new Vector3(4.4f, 3.4f, 0.2f), new Vector3(2.0f, 6.8f, 3.2f));
+                AddBoxCol(wrapper, new Vector3(0f, 5.8f, 0.2f), new Vector3(8.4f, 2.4f, 3.2f));
+
+                // Compact BoxColliders on the 2 natural basalt cover pillars
+                foreach (MeshFilter mf in wrapper.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf.sharedMesh == null || !mf.gameObject.name.StartsWith("Pillar_Cave_", StringComparison.Ordinal)) continue;
+                    Vector3 worldC = mf.transform.TransformPoint(mf.sharedMesh.bounds.center);
+                    Vector3 localC = wrapper.transform.InverseTransformPoint(worldC);
+                    AddBoxCol(wrapper, new Vector3(localC.x, 3.5f, localC.z), new Vector3(1.65f, 7.0f, 1.65f));
+                }
+            }
+        }
+
+        private static void AddBoxCol(GameObject host, Vector3 center, Vector3 size)
+        {
+            BoxCollider bc = host.AddComponent<BoxCollider>();
+            bc.center = center;
+            bc.size = size;
         }
 
         private static void AddLandmarkColliders(GameObject root)
@@ -640,21 +752,21 @@ namespace LastSignal.Editor
                 smoke.transform.position = turbine.position + new Vector3(0f, 0.8f, 0f);
             }
 
-            // 4. Cave 1 (The Nest) at (950, 36, 840) entering NW into the 92m ridge
+            // 4. Cave 1 (The Nest) at (950, 36, 840) plunged deep uphill into the 92m ridge
             AssembleCaveSystem(
-                root.transform, terrain, baseY,
+                terrain, root.transform, baseY,
                 "Cave1_TheNest", "BLDG_Cave1_TheNest", "Cave 1 (The Nest)",
-                new Vector3(950f, 36f, 840f), yawDeg: -35f,
+                new Vector3(950f, 36f, 840f),
                 pfCaveArch, pfCaveTunnel, pfCaveChamber, pfRocks,
-                "Cave1_LootBackpack_Slot", chamberCastShadows: true);
+                "Cave1_LootBackpack_Slot", "Vol_Cave1_Darkness");
 
-            // 5. Cave 2 (The Den) at (830, 34, 970) entering SE into the 92m ridge
+            // 5. Cave 2 (The Den) at (830, 34, 970) plunged deep uphill into the 92m ridge
             AssembleCaveSystem(
-                root.transform, terrain, baseY,
+                terrain, root.transform, baseY,
                 "Cave2_TheDen", "BLDG_Cave2_TheDen", "Cave 2 (The Den)",
-                new Vector3(830f, 34f, 970f), yawDeg: 131f,
+                new Vector3(830f, 34f, 970f),
                 pfCaveArch, pfCaveTunnel, pfCaveChamber, pfRocks,
-                "Cave2_SecurityOfficer_Slot", chamberCastShadows: false);
+                "Cave2_SecurityOfficer_Slot", "Vol_Cave2_Darkness");
 
             // 6. Abandoned Ship SS Horizon in Ship Cove at (650, 13, 1055)
             float shoreZ = 1020f;
@@ -685,75 +797,101 @@ namespace LastSignal.Editor
         }
 
         private static void AssembleCaveSystem(
-            Transform parent,
             Terrain terrain,
+            Transform parent,
             float baseY,
             string systemName,
             string dzId,
             string dzTitle,
             Vector3 mouthPos,
-            float yawDeg,
-            GameObject pfArch,
+            GameObject pfMouth,
             GameObject pfTunnel,
             GameObject pfChamber,
-            GameObject[] pfRocks,
+            GameObject[] pfCliffBoulders,
             string lootSlotName,
-            bool chamberCastShadows)
+            string volumeName)
         {
             float groundY = terrain.SampleHeight(new Vector3(mouthPos.x, 0f, mouthPos.z)) + baseY;
+
+            // Compute uphill terrain gradient vector (24 azimuths across r = 25m, 40m, 55m, 72m)
+            // weighted by squared elevation gain (delta*delta/r) so the 92m mountain peak dominates
+            Vector2 gradSum = Vector2.zero;
+            float[] sampleRadii = { 25f, 40f, 55f, 72f };
+            for (int a = 0; a < 24; a++)
+            {
+                float rad = (2f * Mathf.PI * a) / 24f;
+                Vector2 dir = new Vector2(Mathf.Sin(rad), Mathf.Cos(rad));
+                foreach (float r in sampleRadii)
+                {
+                    float sx = mouthPos.x + dir.x * r;
+                    float sz = mouthPos.z + dir.y * r;
+                    float hy = terrain.SampleHeight(new Vector3(sx, 0f, sz)) + baseY;
+                    float delta = hy - groundY;
+                    if (delta > 0f) gradSum += dir * ((delta * delta) / r);
+                }
+            }
+            Vector3 uphillDir = gradSum.sqrMagnitude > 1e-5f
+                ? new Vector3(gradSum.x, 0f, gradSum.y).normalized
+                : Vector3.forward;
+            float uphillYaw = Mathf.Atan2(uphillDir.x, uphillDir.z) * Mathf.Rad2Deg;
+            Debug.Log($"[LAST SIGNAL] {systemName} uphill gradient azimuth = {uphillYaw:F1} deg (dir={uphillDir})");
+
             GameObject caveRoot = new GameObject(systemName);
             caveRoot.transform.SetParent(parent, false);
             caveRoot.transform.position = new Vector3(mouthPos.x, groundY, mouthPos.z);
-            caveRoot.transform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
+            caveRoot.transform.rotation = Quaternion.LookRotation(uphillDir, Vector3.up);
 
-            // Carve terrain holes along the tunnel & chamber entry where the terrain slope could intersect the walkable volume
-            for (float zStep = 2.0f; zStep <= 20.5f; zStep += 2.0f)
-            {
-                float halfW = zStep < 10.5f ? 2.2f : 6.2f;
-                for (float xStep = -halfW; xStep <= halfW; xStep += 1.8f)
-                {
-                    Vector3 sampleW = caveRoot.transform.TransformPoint(new Vector3(xStep, 0f, zStep));
-                    float terrY = terrain.SampleHeight(new Vector3(sampleW.x, 0f, sampleW.z)) + baseY;
-                    if (terrY < groundY + 6.5f)
-                    {
-                        CarveTerrainHoleAtWorld(terrain, sampleW, radiusCells: 1);
-                    }
-                }
-            }
-
-            PrefabUtility.InstantiatePrefab(pfArch, caveRoot.transform);
+            // Instantiate organic volcanic cave pieces extending deep along +Z uphill
+            PrefabUtility.InstantiatePrefab(pfMouth, caveRoot.transform);
 
             GameObject tunnel = (GameObject)PrefabUtility.InstantiatePrefab(pfTunnel, caveRoot.transform);
-            tunnel.transform.localPosition = new Vector3(0f, 0f, 5.0f);
+            tunnel.transform.localPosition = new Vector3(0f, 0f, 2.0f);
 
             GameObject chamber = (GameObject)PrefabUtility.InstantiatePrefab(pfChamber, caveRoot.transform);
-            chamber.transform.localPosition = new Vector3(0f, 0f, 17.5f);
-            chamber.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            chamber.transform.localPosition = new Vector3(0f, 0f, 16.0f);
 
-            // Blend exterior mouth terrain seams with mossy volcanic boulders
-            (Vector3 pos, float yaw, int idx)[] boulderSpecs =
+            // Sculpt natural canyon-wrapped volcanic hillside seamlessly over tunnel & chamber
+            SculptCliffCoverOverCave(terrain, baseY, groundY, caveRoot.transform, systemName);
+
+            // Minimal terrain holes ONLY inside recessed cave mouth entry
+            CarveRecessedCaveMouthHoles(terrain, baseY, groundY, caveRoot.transform);
+
+            // Paint volcanic cliff rock & shaded forest floor onto surrounding cliff/apron splatmap
+            PaintCaveCliffSplatmap(terrain, caveRoot.transform, Mathf.Abs(mouthPos.x));
+
+            // Prune stray terrain trees directly inside mouth doorway/approach
+            PruneTreesNearCaveMouth(terrain, new Vector3(mouthPos.x, groundY, mouthPos.z), caveRoot.transform);
+
+            // Cluster large fractured cliff boulders + dark-tinted ZNS rocks, trees, shrubs & ferns
+            DressCaveEntranceFoliageAndBoulders(caveRoot.transform, terrain, baseY, groundY, pfCliffBoulders);
+
+            // Dark cavern lighting (no shadow casting -> 0 shadow atlas warnings; torch essential)
+            AddPointLight(caveRoot.transform, "Light_Cave_EntranceFill", new Vector3(0f, 3.3f, 3.8f), new Color(0.30f, 0.44f, 0.54f), 0.75f, 8.0f, castShadows: false, cullDistance: 65f);
+            AddPointLight(caveRoot.transform, "Light_Cave_ChamberFaint", new Vector3(-2.55f, 3.8f, 9.0f), new Color(0.20f, 0.32f, 0.38f), 0.35f, 9.0f, castShadows: false, cullDistance: 65f);
+            AddPointLight(caveRoot.transform, "Light_Cave_ArenaDim", new Vector3(0f, 5.8f, 24.5f), new Color(0.18f, 0.30f, 0.36f), 0.45f, 14.0f, castShadows: false, cullDistance: 65f);
+
+            // Align local darkness post-processing volume & ensure -2.2 exposure
+            VolumeProfile caveProf = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/_Project/Terrain/VolProfile_CaveDarkness.asset");
+            if (caveProf != null && caveProf.TryGet(out ColorAdjustments caveAdj))
             {
-                (new Vector3(-4.6f, -0.3f, 0.2f), 25f, 1),
-                (new Vector3( 4.6f, -0.3f, 0.4f), -40f, 2),
-                (new Vector3(-3.8f,  0.5f, 3.2f), 70f, 0),
-                (new Vector3( 3.8f,  0.5f, 3.2f), -15f, 3),
-                (new Vector3( 0.0f,  5.6f, 2.2f), 110f, 2),
-            };
-            foreach (var (bPos, bYaw, bIdx) in boulderSpecs)
+                caveAdj.postExposure.overrideState = true;
+                caveAdj.postExposure.value = -2.2f;
+                EditorUtility.SetDirty(caveProf);
+            }
+            GameObject volObj = GameObject.Find($"World_LocalAtmosphere/{volumeName}");
+            if (volObj != null)
             {
-                GameObject b = (GameObject)PrefabUtility.InstantiatePrefab(pfRocks[bIdx], caveRoot.transform);
-                b.transform.localPosition = bPos;
-                b.transform.localRotation = Quaternion.Euler(0f, bYaw, 0f);
+                volObj.transform.position = caveRoot.transform.TransformPoint(new Vector3(0f, 3.8f, 19.0f));
+                volObj.transform.rotation = caveRoot.transform.rotation;
+                BoxCollider volCol = volObj.GetComponent<BoxCollider>();
+                if (volCol != null) volCol.size = new Vector3(24f, 10f, 36f);
+                EditorUtility.SetDirty(volObj);
             }
 
-            // Faint damp interior lighting (flashlight still essential)
-            AddPointLight(caveRoot.transform, "Light_Cave_Tunnel", new Vector3(0f, 3.4f, 5.5f), new Color(0.32f, 0.52f, 0.62f), 1.4f, 10f, castShadows: false, cullDistance: 75f);
-            AddPointLight(caveRoot.transform, "Light_Cave_Chamber", new Vector3(0f, 4.6f, 17.5f), new Color(0.28f, 0.68f, 0.56f), 2.2f, 16f, castShadows: chamberCastShadows, cullDistance: 75f);
-
-            // Spawn/Loot Marker Slot
+            // Spawn/Loot Marker Slot deep inside rear chamber
             GameObject slot = new GameObject(lootSlotName);
             slot.transform.SetParent(caveRoot.transform, false);
-            slot.transform.localPosition = new Vector3(0f, 0.1f, 21.0f);
+            slot.transform.localPosition = new Vector3(0f, 0.1f, 30.5f);
 
             // DiscoveryZone Trigger
             GameObject dzGo = new GameObject($"DiscoveryTrigger_{dzId}");
@@ -761,12 +899,461 @@ namespace LastSignal.Editor
             dzGo.transform.localPosition = new Vector3(0f, 2.5f, 3.0f);
             BoxCollider bc = dzGo.AddComponent<BoxCollider>();
             bc.isTrigger = true;
-            bc.size = new Vector3(9f, 5f, 10f);
+            bc.size = new Vector3(8.5f, 5.5f, 9.0f);
             DiscoveryZone dz = dzGo.AddComponent<DiscoveryZone>();
             dz.locationId = dzId;
             dz.displayName = dzTitle;
             dz.zoneType = DiscoveryZoneType.Landmark;
             dz.isDiscovered = false;
+        }
+
+        private static void RestoreBaseHeightmapAroundCaves(Terrain terrain)
+        {
+            const string rawPath = "Assets/_Project/Terrain/KoraAtoll_Heightmap.raw";
+            if (!File.Exists(rawPath)) return;
+
+            byte[] bytes = File.ReadAllBytes(rawPath);
+            TerrainData data = terrain.terrainData;
+            int res = data.heightmapResolution;
+            if (bytes.Length != res * res * 2) return;
+
+            Vector3 tPos = terrain.transform.position;
+            Vector2[] centers = { new Vector2(950f, 840f), new Vector2(830f, 970f) };
+            const float radius = 72f;
+
+            foreach (Vector2 c in centers)
+            {
+                int x0 = Mathf.Clamp(Mathf.FloorToInt(((c.x - radius - tPos.x) / data.size.x) * (res - 1)), 0, res - 1);
+                int x1 = Mathf.Clamp(Mathf.CeilToInt(((c.x + radius - tPos.x) / data.size.x) * (res - 1)), 0, res - 1);
+                int z0 = Mathf.Clamp(Mathf.FloorToInt(((c.y - radius - tPos.z) / data.size.z) * (res - 1)), 0, res - 1);
+                int z1 = Mathf.Clamp(Mathf.CeilToInt(((c.y + radius - tPos.z) / data.size.z) * (res - 1)), 0, res - 1);
+                int w = x1 - x0 + 1;
+                int h = z1 - z0 + 1;
+
+                float[,] patch = data.GetHeights(x0, z0, w, h);
+                for (int iz = 0; iz < h; iz++)
+                {
+                    int gz = z0 + iz;
+                    float wz = tPos.z + (gz / (float)(res - 1)) * data.size.z;
+                    for (int ix = 0; ix < w; ix++)
+                    {
+                        int gx = x0 + ix;
+                        float wx = tPos.x + (gx / (float)(res - 1)) * data.size.x;
+                        if (Vector2.Distance(new Vector2(wx, wz), c) > radius) continue;
+                        int idx = (gz * res + gx) * 2;
+                        ushort val = (ushort)(bytes[idx] | (bytes[idx + 1] << 8));
+                        patch[iz, ix] = val / 65535f;
+                    }
+                }
+                data.SetHeights(x0, z0, patch);
+            }
+        }
+
+        private static float SmoothStep01(float edge0, float edge1, float x)
+        {
+            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
+            return t * t * (3f - 2f * t);
+        }
+
+        private static void SculptCliffCoverOverCave(Terrain terrain, float baseY, float groundY, Transform caveRoot, string systemName)
+        {
+            TerrainData data = terrain.terrainData;
+            int res = data.heightmapResolution;
+            Vector3 tPos = terrain.transform.position;
+
+            // World AABB around cave footprint + 30m skirt
+            float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+            Vector3[] corners =
+            {
+                caveRoot.TransformPoint(new Vector3(-46f, 0f, -8f)),
+                caveRoot.TransformPoint(new Vector3( 46f, 0f, -8f)),
+                caveRoot.TransformPoint(new Vector3(-46f, 0f, 62f)),
+                caveRoot.TransformPoint(new Vector3( 46f, 0f, 62f)),
+            };
+            foreach (Vector3 c in corners)
+            {
+                minX = Mathf.Min(minX, c.x); maxX = Mathf.Max(maxX, c.x);
+                minZ = Mathf.Min(minZ, c.z); maxZ = Mathf.Max(maxZ, c.z);
+            }
+
+            int x0 = Mathf.Clamp(Mathf.FloorToInt(((minX - tPos.x) / data.size.x) * (res - 1)), 0, res - 1);
+            int x1 = Mathf.Clamp(Mathf.CeilToInt(((maxX - tPos.x) / data.size.x) * (res - 1)), 0, res - 1);
+            int z0 = Mathf.Clamp(Mathf.FloorToInt(((minZ - tPos.z) / data.size.z) * (res - 1)), 0, res - 1);
+            int z1 = Mathf.Clamp(Mathf.CeilToInt(((maxZ - tPos.z) / data.size.z) * (res - 1)), 0, res - 1);
+            int w = x1 - x0 + 1;
+            int h = z1 - z0 + 1;
+
+            float[,] heights = data.GetHeights(x0, z0, w, h);
+            float seedOff = Mathf.Abs(caveRoot.position.x) * 0.13f;
+
+            for (int iz = 0; iz < h; iz++)
+            {
+                float wz = tPos.z + ((z0 + iz) / (float)(res - 1)) * data.size.z;
+                for (int ix = 0; ix < w; ix++)
+                {
+                    float wx = tPos.x + ((x0 + ix) / (float)(res - 1)) * data.size.x;
+                    Vector3 loc = caveRoot.InverseTransformPoint(new Vector3(wx, groundY, wz));
+                    float absX = Mathf.Abs(loc.x);
+
+                    // Keep approach trail in front of mouth (|lx| <= 4.8, lz < 1.2) completely untouched,
+                    // while wrapping flanking cliff shoulders forward around the mouth cheeks (-3.5..+1.2)
+                    if (loc.z < 1.2f && absX <= 4.8f) continue;
+
+                    float cheekWrap = SmoothStep01(4.8f, 9.5f, absX);
+                    float zStart = Mathf.Lerp(1.2f, -3.5f, cheekWrap);
+                    if (loc.z < zStart) continue;
+
+                    float coreHalfW = loc.z < 10.5f ? 7.0f : Mathf.Lerp(7.0f, 14.5f, SmoothStep01(10.5f, 16.5f, loc.z));
+                    float frontMask = SmoothStep01(zStart, zStart + 4.4f, loc.z);
+                    float backMask = 1.0f - SmoothStep01(34.0f, 58.0f, loc.z);
+                    float latMask = 1.0f - SmoothStep01(coreHalfW, coreHalfW + 30.0f, absX);
+                    float env = frontMask * backMask * latMask;
+                    if (env <= 0.001f) continue;
+
+                    float existingY = baseY + heights[iz, ix] * data.size.y;
+                    float chamberCore = SmoothStep01(8.0f, 18.0f, loc.z) * (1.0f - SmoothStep01(32.0f, 48.0f, loc.z));
+                    float ridgeNoise = (Mathf.PerlinNoise(wx * 0.055f + seedOff, wz * 0.055f) - 0.30f) * 4.5f
+                                     + (Mathf.PerlinNoise(wx * 0.14f, wz * 0.14f) - 0.5f) * 2.0f;
+                    // Monotonic upward cliff slope into the 92m ridge (eliminates horizontal flat shelf)
+                    float slopeRise = 10.8f + 0.36f * Mathf.Clamp(loc.z, 0f, 38f) + 3.5f * chamberCore + Mathf.Max(0f, ridgeNoise);
+                    float targetY = groundY + slopeRise;
+                    float blendedY = Mathf.Lerp(existingY, targetY, env);
+                    if (blendedY > existingY)
+                    {
+                        heights[iz, ix] = Mathf.Clamp01((blendedY - baseY) / data.size.y);
+                    }
+                }
+            }
+            data.SetHeights(x0, z0, heights);
+        }
+
+        private static void CarveRecessedCaveMouthHoles(Terrain terrain, float baseY, float groundY, Transform caveRoot)
+        {
+            TerrainData data = terrain.terrainData;
+            int res = data.holesResolution;
+            Vector3 tPos = terrain.transform.position;
+            float cellW = data.size.x / res;
+            float cellZ = data.size.z / res;
+
+            // Sample tight grid inside recessed cave mouth throat
+            for (float lz = 1.45f; lz <= 5.20f; lz += 0.50f)
+            {
+                for (float lx = -2.55f; lx <= 2.55f; lx += 0.50f)
+                {
+                    Vector3 wp = caveRoot.TransformPoint(new Vector3(lx, 0f, lz));
+                    float terrY = terrain.SampleHeight(new Vector3(wp.x, 0f, wp.z)) + baseY;
+                    if (terrY > groundY + 0.12f && terrY < groundY + 4.85f)
+                    {
+                        int hx = Mathf.Clamp(Mathf.FloorToInt((wp.x - tPos.x) / cellW), 0, res - 1);
+                        int hz = Mathf.Clamp(Mathf.FloorToInt((wp.z - tPos.z) / cellZ), 0, res - 1);
+                        data.SetHoles(hx, hz, new[,] { { false } });
+                    }
+                }
+            }
+        }
+
+        private static void PaintCaveCliffSplatmap(Terrain terrain, Transform caveRoot, float seed)
+        {
+            TerrainData data = terrain.terrainData;
+            if (data.alphamapLayers < 5) return; // 0:Sand, 1:Trail, 2:JungleFloor, 3:MossGrass, 4:VolcanicRock
+            int aRes = data.alphamapResolution;
+            Vector3 tPos = terrain.transform.position;
+
+            float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+            Vector3[] corners =
+            {
+                caveRoot.TransformPoint(new Vector3(-26f, 0f, -14f)),
+                caveRoot.TransformPoint(new Vector3( 26f, 0f, -14f)),
+                caveRoot.TransformPoint(new Vector3(-26f, 0f,  46f)),
+                caveRoot.TransformPoint(new Vector3( 26f, 0f,  46f)),
+            };
+            foreach (Vector3 c in corners)
+            {
+                minX = Mathf.Min(minX, c.x); maxX = Mathf.Max(maxX, c.x);
+                minZ = Mathf.Min(minZ, c.z); maxZ = Mathf.Max(maxZ, c.z);
+            }
+
+            int x0 = Mathf.Clamp(Mathf.FloorToInt(((minX - tPos.x) / data.size.x) * aRes), 0, aRes - 1);
+            int x1 = Mathf.Clamp(Mathf.CeilToInt(((maxX - tPos.x) / data.size.x) * aRes), 0, aRes - 1);
+            int z0 = Mathf.Clamp(Mathf.FloorToInt(((minZ - tPos.z) / data.size.z) * aRes), 0, aRes - 1);
+            int z1 = Mathf.Clamp(Mathf.CeilToInt(((maxZ - tPos.z) / data.size.z) * aRes), 0, aRes - 1);
+            int w = x1 - x0 + 1;
+            int h = z1 - z0 + 1;
+
+            float[,,] alpha = data.GetAlphamaps(x0, z0, w, h);
+            int layers = data.alphamapLayers;
+            for (int iz = 0; iz < h; iz++)
+            {
+                float wz = tPos.z + ((z0 + iz + 0.5f) / aRes) * data.size.z;
+                for (int ix = 0; ix < w; ix++)
+                {
+                    float wx = tPos.x + ((x0 + ix + 0.5f) / aRes) * data.size.x;
+                    Vector3 loc = caveRoot.InverseTransformPoint(new Vector3(wx, 0f, wz));
+                    float n = Mathf.PerlinNoise(wx * 0.14f + seed, wz * 0.14f);
+
+                    // Mouth approach 14m apron + cliff face & knoll
+                    float dMouth = Mathf.Sqrt(loc.x * loc.x + loc.z * loc.z);
+                    float apronW = (1f - SmoothStep01(5f, 15.5f, dMouth)) * (loc.z < 3f ? 1f : 0.4f);
+                    float knollW = SmoothStep01(0.4f, 4.2f, loc.z)
+                                 * (1f - SmoothStep01(34f, 46f, loc.z))
+                                 * (1f - SmoothStep01(11f, 25f, Mathf.Abs(loc.x)));
+
+                    float paintStrength = Mathf.Clamp01(Mathf.Max(apronW, knollW));
+                    if (paintStrength <= 0.02f) continue;
+
+                    float normX = Mathf.Clamp01((wx - tPos.x) / data.size.x);
+                    float normZ = Mathf.Clamp01((wz - tPos.z) / data.size.z);
+                    float steep = data.GetSteepness(normX, normZ);
+
+                    float rockTarget = Mathf.Clamp01(0.55f + 0.35f * knollW + (steep > 24f ? 0.25f : 0f) + (n - 0.5f) * 0.22f);
+                    float floorTarget = Mathf.Clamp01(1.0f - rockTarget);
+
+                    float[] tgt = new float[layers];
+                    tgt[2] = floorTarget; // TL_JungleForestFloor
+                    tgt[4] = rockTarget;  // TL_VolcanicCliffRock
+
+                    float sum = 0f;
+                    for (int l = 0; l < layers; l++)
+                    {
+                        alpha[iz, ix, l] = Mathf.Lerp(alpha[iz, ix, l], tgt[l], paintStrength);
+                        sum += alpha[iz, ix, l];
+                    }
+                    if (sum > 1e-5f)
+                    {
+                        for (int l = 0; l < layers; l++) alpha[iz, ix, l] /= sum;
+                    }
+                }
+            }
+            data.SetAlphamaps(x0, z0, alpha);
+        }
+
+        private static void PruneTreesNearCaveMouth(Terrain terrain, Vector3 mouthWorld, Transform caveRoot)
+        {
+            TerrainData data = terrain.terrainData;
+            Vector3 tPos = terrain.transform.position;
+            TreeInstance[] existing = data.treeInstances;
+            var kept = new List<TreeInstance>(existing.Length);
+            int removed = 0;
+            foreach (TreeInstance ti in existing)
+            {
+                float wx = tPos.x + ti.position.x * data.size.x;
+                float wz = tPos.z + ti.position.z * data.size.z;
+                float distMouth = Vector2.Distance(new Vector2(wx, wz), new Vector2(mouthWorld.x, mouthWorld.z));
+                Vector3 loc = caveRoot.InverseTransformPoint(new Vector3(wx, mouthWorld.y, wz));
+                bool blocksDoor = distMouth < 9.2f || (loc.z >= -6.5f && loc.z <= 6.5f && Mathf.Abs(loc.x) < 6.0f);
+                if (blocksDoor) removed++;
+                else kept.Add(ti);
+            }
+            if (removed > 0)
+            {
+                data.treeInstances = kept.ToArray();
+                Debug.Log($"[LAST SIGNAL] Pruned {removed} terrain trees around cave entrance '{caveRoot.name}'.");
+            }
+        }
+
+        private static void DressCaveEntranceFoliageAndBoulders(
+            Transform caveRoot,
+            Terrain terrain,
+            float baseY,
+            float groundY,
+            GameObject[] pfCliffBoulders)
+        {
+            GameObject decor = new GameObject("Entrance_NaturalBlending");
+            decor.transform.SetParent(caveRoot, false);
+
+            // 1. Massive CliffBoulders_Large around flanking cliff cheeks & brow ridge (embeds mouth into mountainside)
+            (Vector3 localPos, Vector3 euler, Vector3 scale, int idx)[] largeSpecs =
+            {
+                (new Vector3(-7.6f, -0.5f,  1.2f), new Vector3( 8f,  25f, -6f), new Vector3(1.25f, 1.35f, 1.20f), 2),
+                (new Vector3( 7.8f, -0.5f,  1.4f), new Vector3(-6f, -38f,  8f), new Vector3(1.20f, 1.40f, 1.25f), 3),
+                (new Vector3(-11.2f, 0.2f,  2.8f), new Vector3(12f,  95f,  6f), new Vector3(1.30f, 1.45f, 1.25f), 3),
+                (new Vector3( 11.4f, 0.3f,  3.0f), new Vector3(-8f,-102f, -8f), new Vector3(1.25f, 1.40f, 1.20f), 2),
+                (new Vector3(-5.8f,  2.2f,  3.4f), new Vector3(14f,  75f, 10f), new Vector3(1.05f, 1.15f, 1.05f), 1),
+                (new Vector3( 5.9f,  2.4f,  3.6f), new Vector3(-10f,-82f,-12f), new Vector3(1.05f, 1.20f, 1.05f), 0),
+                (new Vector3(-3.2f,  6.8f,  3.8f), new Vector3(18f, 115f,  6f), new Vector3(1.25f, 0.95f, 1.15f), 2),
+                (new Vector3( 3.4f,  6.9f,  4.0f), new Vector3(-15f, 45f, -8f), new Vector3(1.20f, 0.95f, 1.20f), 1),
+                (new Vector3( 0.0f,  7.6f,  5.6f), new Vector3(10f, 175f,  4f), new Vector3(1.35f, 1.00f, 1.20f), 3),
+                (new Vector3(-8.2f,  0.4f, -2.6f), new Vector3( 5f, 140f,  4f), new Vector3(0.95f, 1.05f, 0.95f), 0),
+                (new Vector3( 8.0f,  0.3f, -2.4f), new Vector3(-4f,-125f, -5f), new Vector3(0.98f, 1.00f, 0.98f), 1),
+            };
+            foreach (var (lp, rot, sc, idx) in largeSpecs)
+            {
+                if (pfCliffBoulders == null || idx >= pfCliffBoulders.Length || pfCliffBoulders[idx] == null) continue;
+                GameObject b = (GameObject)PrefabUtility.InstantiatePrefab(pfCliffBoulders[idx], decor.transform);
+                b.transform.localPosition = lp;
+                b.transform.localRotation = Quaternion.Euler(rot);
+                b.transform.localScale = sc;
+            }
+
+            // 2. Dark volcanic-tinted ZNS3D Rocks hugging rock-to-soil edges & brow (no pale tan sandstone clash)
+            GameObject[] znsRocks =
+            {
+                AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Foliage/PF_ZNS_Rock1.prefab"),
+                AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Foliage/PF_ZNS_Rock2.prefab"),
+                AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Foliage/PF_ZNS_Rock3.prefab"),
+            };
+            Material darkRockMat = GetOrCreateDarkBasaltRockMaterial(znsRocks[0]);
+            (Vector3 lp, float yaw, float sc, int idx)[] znsRockSpecs =
+            {
+                (new Vector3(-4.5f, -0.1f, -3.2f),  18f, 1.8f, 0),
+                (new Vector3( 4.6f, -0.1f, -3.0f), -25f, 1.7f, 1),
+                (new Vector3(-6.2f, -0.2f, -1.2f),  62f, 2.2f, 2),
+                (new Vector3( 6.1f, -0.2f, -1.1f), -70f, 2.1f, 0),
+                (new Vector3(-4.0f,  5.6f,  0.8f), 110f, 2.0f, 1),
+                (new Vector3( 4.1f,  5.7f,  1.0f), -95f, 1.9f, 2),
+                (new Vector3( 0.0f,  6.8f,  1.6f),  40f, 2.4f, 2),
+                (new Vector3(-8.8f, -0.2f, -4.5f), 145f, 1.9f, 0),
+                (new Vector3( 9.0f, -0.2f, -4.2f),-130f, 2.0f, 1),
+                (new Vector3(-5.2f,  3.2f,  3.8f),  85f, 1.8f, 0),
+                (new Vector3( 5.4f,  3.1f,  3.9f), -60f, 1.8f, 1),
+                (new Vector3( 0.2f,  7.6f,  3.8f), 175f, 2.4f, 2),
+            };
+            foreach (var (lp, yaw, sc, idx) in znsRockSpecs)
+            {
+                if (znsRocks[idx] == null) continue;
+                GameObject r = (GameObject)PrefabUtility.InstantiatePrefab(znsRocks[idx], decor.transform);
+                if (darkRockMat != null)
+                {
+                    foreach (Renderer rend in r.GetComponentsInChildren<Renderer>(true))
+                    {
+                        var matsArr = rend.sharedMaterials;
+                        for (int mi = 0; mi < matsArr.Length; mi++) matsArr[mi] = darkRockMat;
+                        rend.sharedMaterials = matsArr;
+                    }
+                }
+                if (lp.z < -0.5f && lp.y < 1.5f)
+                {
+                    Vector3 wp = caveRoot.TransformPoint(lp);
+                    float ty = terrain.SampleHeight(new Vector3(wp.x, 0f, wp.z)) + baseY;
+                    r.transform.position = new Vector3(wp.x, ty - 0.25f, wp.z);
+                }
+                else
+                {
+                    r.transform.localPosition = lp;
+                }
+                r.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                r.transform.localScale = Vector3.one * sc;
+            }
+
+            // 3. ZNS3D Shrubs, Tropical Ferns & Flanking Ridge Trees cascading over brow & cheeks
+            GameObject pfShrub = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Foliage/PF_ZNS_Shrub.prefab");
+            GameObject pfFern = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Foliage/PF_Foliage_TropicalFern.prefab");
+            (Vector3 lp, float yaw, float sc, bool isShrub, bool snapTerrain)[] folSpecs =
+            {
+                (new Vector3(-5.4f, 0.0f, -3.8f),  20f, 1.35f, true,  true),
+                (new Vector3( 5.6f, 0.0f, -3.6f), -35f, 1.40f, true,  true),
+                (new Vector3(-7.4f, 0.0f, -1.8f),  75f, 1.50f, true,  true),
+                (new Vector3( 7.6f, 0.0f, -1.6f), -80f, 1.45f, true,  true),
+                (new Vector3(-11.0f,0.0f,  4.5f),  40f, 1.60f, true,  true),
+                (new Vector3( 11.2f,0.0f,  5.0f), -65f, 1.65f, true,  true),
+                (new Vector3(-3.6f, 5.4f,  0.6f),  15f, 1.30f, true,  false),
+                (new Vector3( 0.4f, 6.2f,  1.2f), 110f, 1.45f, true,  false),
+                (new Vector3( 3.7f, 5.3f,  0.8f), -50f, 1.30f, true,  false),
+                (new Vector3(-4.6f, 0.0f, -4.6f),  40f, 1.25f, false, true),
+                (new Vector3( 4.8f, 0.0f, -4.4f), -18f, 1.30f, false, true),
+                (new Vector3(-4.0f, 0.0f, -1.8f), 130f, 1.15f, false, true),
+                (new Vector3( 4.0f, 0.0f, -1.7f),-115f, 1.15f, false, true),
+                (new Vector3(-2.1f, 5.0f,  0.4f),  60f, 1.15f, false, false),
+                (new Vector3( 2.2f, 4.9f,  0.5f), -70f, 1.15f, false, false),
+                (new Vector3( 0.0f, 0.0f,  7.5f),  25f, 1.55f, true,  true),
+                (new Vector3(-4.8f, 0.0f,  9.5f),  90f, 1.45f, true,  true),
+                (new Vector3( 5.0f, 0.0f,  9.8f), -95f, 1.50f, true,  true),
+            };
+            foreach (var (lp, yaw, sc, isShrub, snapTerr) in folSpecs)
+            {
+                GameObject pf = isShrub ? pfShrub : pfFern;
+                if (pf == null) continue;
+                GameObject f = (GameObject)PrefabUtility.InstantiatePrefab(pf, decor.transform);
+                foreach (Collider c in f.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                if (snapTerr)
+                {
+                    Vector3 wp = caveRoot.TransformPoint(lp);
+                    float ty = terrain.SampleHeight(new Vector3(wp.x, 0f, wp.z)) + baseY;
+                    f.transform.position = new Vector3(wp.x, ty - 0.12f, wp.z);
+                }
+                else
+                {
+                    f.transform.localPosition = lp;
+                }
+                f.transform.localRotation = Quaternion.Euler(isShrub ? 0f : 12f, yaw, 0f);
+                f.transform.localScale = Vector3.one * sc;
+            }
+
+            // 4. Jungle trees on flanking cliff slopes & ridge above the cave mouth
+            GameObject pfOak = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Foliage/PF_ZNS_OakTree.prefab");
+            GameObject pfPlane = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Foliage/PF_ZNS_PlaneTree.prefab");
+            (float lx, float lz, float yaw, float sc, bool useOak)[] treeSpecs =
+            {
+                (-13.5f,  2.5f,  35f, 0.95f, true),
+                ( 14.0f,  3.0f, -55f, 1.05f, false),
+                (-10.5f, 12.5f, 120f, 0.90f, false),
+                ( 11.0f, 13.5f,-130f, 1.00f, true),
+                (  1.8f, 15.5f,  70f, 0.92f, true),
+            };
+            foreach (var (lx, lz, yaw, sc, useOak) in treeSpecs)
+            {
+                GameObject pfTree = useOak ? pfOak : pfPlane;
+                if (pfTree == null) continue;
+                Vector3 wp = caveRoot.TransformPoint(new Vector3(lx, 0f, lz));
+                float ty = terrain.SampleHeight(new Vector3(wp.x, 0f, wp.z)) + baseY;
+                GameObject t = (GameObject)PrefabUtility.InstantiatePrefab(pfTree, decor.transform);
+                t.transform.position = new Vector3(wp.x, ty - 0.35f, wp.z);
+                t.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+                t.transform.localScale = Vector3.one * sc;
+            }
+        }
+
+        private static Material GetOrCreateDarkBasaltRockMaterial(GameObject znsRockSample)
+        {
+            const string matPath = MaterialsDir + "/Mat_ZNS_Rock_VolcanicBasalt.mat";
+            Shader litShader = Shader.Find("Universal Render Pipeline/Lit");
+            Material srcMat = null;
+            if (znsRockSample != null)
+            {
+                Renderer r = znsRockSample.GetComponentInChildren<Renderer>(true);
+                if (r != null) srcMat = r.sharedMaterial;
+            }
+
+            Material darkMat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (darkMat == null)
+            {
+                darkMat = srcMat != null ? new Material(srcMat) : new Material(litShader);
+                AssetDatabase.CreateAsset(darkMat, matPath);
+            }
+            if (darkMat.shader != litShader) darkMat.shader = litShader;
+            if (srcMat != null)
+            {
+                if (srcMat.HasProperty("_BaseMap") && srcMat.GetTexture("_BaseMap") != null)
+                    darkMat.SetTexture("_BaseMap", srcMat.GetTexture("_BaseMap"));
+                if (srcMat.HasProperty("_BumpMap") && srcMat.GetTexture("_BumpMap") != null)
+                    darkMat.SetTexture("_BumpMap", srcMat.GetTexture("_BumpMap"));
+            }
+            darkMat.SetColor("_BaseColor", new Color(0.32f, 0.34f, 0.33f, 1.0f));
+            darkMat.SetFloat("_Smoothness", 0.16f);
+            darkMat.SetFloat("_Metallic", 0.0f);
+            EditorUtility.SetDirty(darkMat);
+            return darkMat;
+        }
+
+        private static void BakeWorldNavMeshInScene()
+        {
+            GameObject navGo = GameObject.Find("World_NavMesh");
+            if (navGo == null)
+            {
+                navGo = new GameObject("World_NavMesh");
+            }
+            NavMeshSurface surface = navGo.GetComponent<NavMeshSurface>();
+            if (surface == null)
+            {
+                surface = navGo.AddComponent<NavMeshSurface>();
+                surface.collectObjects = CollectObjects.All;
+                surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
+                surface.overrideVoxelSize = true;
+                surface.voxelSize = 0.35f;
+            }
+            surface.BuildNavMesh();
+            NavMeshTriangulation tri = NavMesh.CalculateTriangulation();
+            Debug.Log($"[LAST SIGNAL] Re-baked World_NavMesh: {tri.vertices.Length} vertices, {tri.indices.Length / 3} triangles.");
         }
 
         private static void AddPlaneFireEmbers(GameObject planeGo)
@@ -1013,6 +1600,7 @@ namespace LastSignal.Editor
                 return;
             }
 
+            float baseY = terrain.transform.position.y;
             Debug.Log("=== [LAST SIGNAL] Stage 4A Landmark & Walkability Verification ===");
 
             string[] required =
@@ -1062,24 +1650,38 @@ namespace LastSignal.Editor
             }, useBlenderAxisFlip: true, ref passCount, ref failCount);
 
             Transform cave1 = root.transform.Find("Cave1_TheNest");
+            CheckCaveBurialCover(terrain, baseY, cave1, "Cave1_TheNest", ref passCount, ref failCount);
             CheckWaypoints(cave1, "Cave1_TheNest", new[]
             {
-                ("MouthArch",     new Vector3(0.0f, 0.05f,  0.0f)),
-                ("TunnelMid",     new Vector3(0.0f, 0.05f,  5.5f)),
-                ("ChamberEntry",  new Vector3(0.0f, 0.05f, 10.5f)),
-                ("ChamberCenter", new Vector3(0.0f, 0.05f, 17.5f)),
-                ("ChamberBack",   new Vector3(0.0f, 0.05f, 21.5f)),
-            }, useBlenderAxisFlip: false, ref passCount, ref failCount);
+                ("TrailApproach",    new Vector3( 0.00f, 0.05f, -4.0f)),
+                ("MouthThreshold",   new Vector3( 0.00f, 0.05f,  0.5f)),
+                ("MouthThroat",      new Vector3( 0.00f, 0.05f,  2.8f)),
+                ("TunnelStart",      new Vector3(-1.36f, 0.05f,  4.5f)),
+                ("TunnelMidCurve",   new Vector3(-2.55f, 0.05f,  9.0f)),
+                ("TunnelExit",       new Vector3(-1.36f, 0.05f, 13.5f)),
+                ("ChamberEntry",     new Vector3( 0.00f, 0.05f, 17.0f)),
+                ("ChamberCenter",    new Vector3( 0.00f, 0.05f, 24.5f)),
+                ("ChamberLeftLane",  new Vector3(-7.20f, 0.05f, 25.5f)),
+                ("ChamberRightLane", new Vector3( 7.20f, 0.05f, 25.5f)),
+                ("ChamberLootSlot",  new Vector3( 0.00f, 0.05f, 30.5f)),
+            }, useBlenderAxisFlip: false, ref passCount, ref failCount, terrain: terrain, baseY: baseY);
 
             Transform cave2 = root.transform.Find("Cave2_TheDen");
+            CheckCaveBurialCover(terrain, baseY, cave2, "Cave2_TheDen", ref passCount, ref failCount);
             CheckWaypoints(cave2, "Cave2_TheDen", new[]
             {
-                ("MouthArch",     new Vector3(0.0f, 0.05f,  0.0f)),
-                ("TunnelMid",     new Vector3(0.0f, 0.05f,  5.5f)),
-                ("ChamberEntry",  new Vector3(0.0f, 0.05f, 10.5f)),
-                ("ChamberCenter", new Vector3(0.0f, 0.05f, 17.5f)),
-                ("ChamberBack",   new Vector3(0.0f, 0.05f, 21.5f)),
-            }, useBlenderAxisFlip: false, ref passCount, ref failCount);
+                ("TrailApproach",    new Vector3( 0.00f, 0.05f, -4.0f)),
+                ("MouthThreshold",   new Vector3( 0.00f, 0.05f,  0.5f)),
+                ("MouthThroat",      new Vector3( 0.00f, 0.05f,  2.8f)),
+                ("TunnelStart",      new Vector3(-1.36f, 0.05f,  4.5f)),
+                ("TunnelMidCurve",   new Vector3(-2.55f, 0.05f,  9.0f)),
+                ("TunnelExit",       new Vector3(-1.36f, 0.05f, 13.5f)),
+                ("ChamberEntry",     new Vector3( 0.00f, 0.05f, 17.0f)),
+                ("ChamberCenter",    new Vector3( 0.00f, 0.05f, 24.5f)),
+                ("ChamberLeftLane",  new Vector3(-7.20f, 0.05f, 25.5f)),
+                ("ChamberRightLane", new Vector3( 7.20f, 0.05f, 25.5f)),
+                ("ChamberLootSlot",  new Vector3( 0.00f, 0.05f, 30.5f)),
+            }, useBlenderAxisFlip: false, ref passCount, ref failCount, terrain: terrain, baseY: baseY);
 
             Transform ship = root.transform.Find("Landmark_SSHorizon");
             CheckWaypoints(ship, "SSHorizon_Hold", new[]
@@ -1101,13 +1703,53 @@ namespace LastSignal.Editor
             }
         }
 
+        private static void CheckCaveBurialCover(Terrain terrain, float baseY, Transform caveRoot, string label, ref int passCount, ref int failCount)
+        {
+            if (caveRoot == null) { failCount++; return; }
+            float floorY = caveRoot.position.y;
+            float minCover = float.MaxValue;
+            Vector3 worstPos = Vector3.zero;
+
+            // Sample dense 2m grid over Tunnel (localZ in [5.5, 16]) and Chamber (localZ in [16, 33.5])
+            for (float lz = 5.5f; lz <= 33.5f; lz += 2.0f)
+            {
+                float halfW = lz < 15.5f ? 4.2f : 11.2f;
+                float outerRoofH = lz < 15.5f ? 7.4f : 10.7f;
+                for (float lx = -halfW; lx <= halfW; lx += 2.0f)
+                {
+                    if (lz >= 16f && (lx * lx) / (11.5f * 11.5f) + ((lz - 24.9f) * (lz - 24.9f)) / (9.8f * 9.8f) > 1.0f) continue;
+                    Vector3 wp = caveRoot.TransformPoint(new Vector3(lx, 0f, lz));
+                    float terrY = terrain.SampleHeight(new Vector3(wp.x, 0f, wp.z)) + baseY;
+                    float cover = terrY - (floorY + outerRoofH);
+                    if (cover < minCover)
+                    {
+                        minCover = cover;
+                        worstPos = new Vector3(lx, 0f, lz);
+                    }
+                }
+            }
+
+            if (minCover >= 1.5f)
+            {
+                Debug.Log($"[PASS] {label} Zero Protruding Shell: min terrain cover = +{minCover:F2}m above outer rock roof.");
+                passCount++;
+            }
+            else
+            {
+                Debug.LogError($"[FAIL] {label} protruding shell risk: min cover = {minCover:F2}m at local {worstPos}!");
+                failCount++;
+            }
+        }
+
         private static void CheckWaypoints(
             Transform root,
             string label,
             (string name, Vector3 pos)[] pts,
             bool useBlenderAxisFlip,
             ref int passCount,
-            ref int failCount)
+            ref int failCount,
+            Terrain terrain = null,
+            float baseY = 0f)
         {
             if (root == null)
             {
@@ -1120,6 +1762,10 @@ namespace LastSignal.Editor
             {
                 Vector3 localPos = useBlenderAxisFlip ? new Vector3(-rawPos.x, rawPos.y, -rawPos.z) : rawPos;
                 Vector3 worldFloor = root.TransformPoint(localPos);
+                if (terrain != null && wpName == "TrailApproach")
+                {
+                    worldFloor.y = terrain.SampleHeight(new Vector3(worldFloor.x, 0f, worldFloor.z)) + baseY + 0.05f;
+                }
                 Vector3 p0 = worldFloor + new Vector3(0f, 0.42f, 0f);
                 Vector3 p1 = worldFloor + new Vector3(0f, 1.48f, 0f);
 
