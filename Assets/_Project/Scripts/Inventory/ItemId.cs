@@ -20,6 +20,8 @@ namespace LastSignal.Inventory
 
         // Supplies
         CannedFood,
+        Coconut,
+        WildMeat,
         PistolAmmo,
         RifleAmmo,
 

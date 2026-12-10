@@ -4,7 +4,6 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
-using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace LastSignal.Editor
@@ -17,6 +16,7 @@ namespace LastSignal.Editor
         public const string ChrisMaterialsDir = ChrisRootDir + "/Materials";
         public const string ChrisTexturesDir = ChrisRootDir + "/Textures";
         public const string ChrisControllerPath = ChrisRootDir + "/AC_Chris.controller";
+        public const string LeftArmMaskPath = ChrisRootDir + "/Mask_LeftArmTorch.mask";
 
         private struct AnimSpec
         {
@@ -61,7 +61,7 @@ namespace LastSignal.Editor
             // 1. Build matte URP Lit material preserving extracted Albedo & Normal textures
             Material chrisMat = BuildChrisMaterial();
 
-            // 2. Configure Chris_Base.fbx as Humanoid (CreateFromThisModel) + Remap material
+            // 2. Configure Chris_Base.fbx as Humanoid (CreateFromThisModel) + Remap material + Enforce T-Pose
             ModelImporter baseImporter = AssetImporter.GetAtPath(ChrisBaseFbxPath) as ModelImporter;
             if (baseImporter == null)
             {
@@ -78,7 +78,6 @@ namespace LastSignal.Editor
             baseImporter.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
             baseImporter.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "tripo_mat_cada9b21"), chrisMat);
 
-            // Also remap any embedded material names already present on sub-assets
             foreach (Object sub in AssetDatabase.LoadAllAssetsAtPath(ChrisBaseFbxPath))
             {
                 if (sub is Material subMat && !string.IsNullOrEmpty(subMat.name))
@@ -88,7 +87,8 @@ namespace LastSignal.Editor
             }
             baseImporter.SaveAndReimport();
 
-            // Measure raw standing height & verify Humanoid Avatar
+            EnforceTPoseOnModelImporter(baseImporter, ChrisBaseFbxPath, "Chris_Base");
+
             chrisAvatar = LoadAvatarAtPath(ChrisBaseFbxPath);
             if (chrisAvatar == null || !chrisAvatar.isValid || !chrisAvatar.isHuman)
             {
@@ -99,19 +99,19 @@ namespace LastSignal.Editor
 
             normalizedScale = MeasureAndComputeScaleFor180(ChrisBaseFbxPath);
 
-            // 3. Configure all 13 Mixamo animation FBXs -> Humanoid (CopyFromOther -> chrisAvatar) + Bake Into Pose
+            // 3. Configure all 13 Mixamo animation FBXs with clean T-Pose rest avatars + Bake Into Pose
             var clipsByName = new Dictionary<string, AnimationClip>();
             foreach (AnimSpec spec in AnimationSpecs)
             {
                 string animPath = $"{ChrisAnimsDir}/{spec.FileName}";
-                AnimationClip clip = ConfigureHumanoidAnimationClip(animPath, spec, chrisAvatar);
+                AnimationClip clip = ConfigureHumanoidAnimationClip(animPath, spec);
                 if (clip != null)
                 {
                     clipsByName[spec.ClipName] = clip;
                 }
             }
 
-            // 4. Build AC_Chris.controller
+            // 4. Build AC_Chris.controller (with Foot IK, 0.96 Sprint cadence, and LeftArm_Torch IK layer)
             AnimatorController ac = BuildAnimatorController(clipsByName);
 
             AssetDatabase.SaveAssets();
@@ -125,6 +125,221 @@ namespace LastSignal.Editor
         private static bool SetupRigAndAnimator()
         {
             return SetupRigAndAnimator(out _, out _, out _);
+        }
+
+        /// <summary>
+        /// Aligns the ModelImporter's HumanDescription skeleton rotations to a clean world T-Pose
+        /// so neither Tripo3D's 60deg A-pose nor Mixamo's Frame-0 mid-action pose distorts muscle retargeting.
+        /// </summary>
+        private static void EnforceTPoseOnModelImporter(ModelImporter importer, string fbxPath, string label)
+        {
+            HumanDescription hd = importer.humanDescription;
+            if (hd.human == null || hd.human.Length == 0 || hd.skeleton == null || hd.skeleton.Length == 0)
+            {
+                return;
+            }
+
+            GameObject fbxAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            if (fbxAsset == null) return;
+
+            GameObject temp = Object.Instantiate(fbxAsset);
+            temp.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            temp.transform.localScale = Vector3.one;
+
+            Animator anim = temp.GetComponent<Animator>();
+            if (anim != null) anim.enabled = false;
+
+            try
+            {
+                // Map Transform by name & HumanName -> Transform
+                var byName = new Dictionary<string, Transform>(StringComparer.Ordinal);
+                foreach (Transform t in temp.GetComponentsInChildren<Transform>(true))
+                {
+                    if (!byName.ContainsKey(t.name)) byName[t.name] = t;
+                }
+
+                // Reset temp bones to imported humanDescription skeleton local rotations first
+                foreach (SkeletonBone sb in hd.skeleton)
+                {
+                    if (byName.TryGetValue(sb.name, out Transform tr))
+                    {
+                        tr.localRotation = sb.rotation;
+                    }
+                }
+
+                var hMap = new Dictionary<string, Transform>(StringComparer.Ordinal);
+                foreach (HumanBone hb in hd.human)
+                {
+                    if (byName.TryGetValue(hb.boneName, out Transform tr))
+                    {
+                        hMap[hb.humanName] = tr;
+                    }
+                }
+
+                Transform hips = GetBone(hMap, "Hips");
+                Transform spine = GetBone(hMap, "Spine");
+                Transform chest = GetBone(hMap, "Chest");
+                Transform upperChest = GetBone(hMap, "UpperChest");
+                Transform neck = GetBone(hMap, "Neck");
+                Transform head = GetBone(hMap, "Head");
+
+                Transform lShoulder = GetBone(hMap, "LeftShoulder");
+                Transform lUpArm = GetBone(hMap, "LeftUpperArm");
+                Transform lLoArm = GetBone(hMap, "LeftLowerArm");
+                Transform lHand = GetBone(hMap, "LeftHand");
+
+                Transform rShoulder = GetBone(hMap, "RightShoulder");
+                Transform rUpArm = GetBone(hMap, "RightUpperArm");
+                Transform rLoArm = GetBone(hMap, "RightLowerArm");
+                Transform rHand = GetBone(hMap, "RightHand");
+
+                Transform lUpLeg = GetBone(hMap, "LeftUpperLeg");
+                Transform lLoLeg = GetBone(hMap, "LeftLowerLeg");
+                Transform lFoot = GetBone(hMap, "LeftFoot");
+                Transform lToes = GetBone(hMap, "LeftToes");
+
+                Transform rUpLeg = GetBone(hMap, "RightUpperLeg");
+                Transform rLoLeg = GetBone(hMap, "RightLowerLeg");
+                Transform rFoot = GetBone(hMap, "RightFoot");
+                Transform rToes = GetBone(hMap, "RightToes");
+
+                // 1. Level Hips facing +Z (LeftUpLeg - RightUpLeg along Vector3.left) and upright
+                if (hips != null && lUpLeg != null && rUpLeg != null)
+                {
+                    Vector3 hipLat = lUpLeg.position - rUpLeg.position;
+                    hipLat.y = 0f;
+                    if (hipLat.sqrMagnitude > 1e-6f)
+                    {
+                        hips.rotation = Quaternion.FromToRotation(hipLat.normalized, Vector3.left) * hips.rotation;
+                    }
+                    Transform spineTop = upperChest ?? chest ?? spine;
+                    if (spineTop != null)
+                    {
+                        Vector3 spineDir = spineTop.position - hips.position;
+                        if (spineDir.sqrMagnitude > 1e-6f)
+                        {
+                            hips.rotation = Quaternion.FromToRotation(spineDir.normalized, Vector3.up) * hips.rotation;
+                        }
+                    }
+                }
+
+                // 2. Straighten Spine -> Chest -> UpperChest vertically along +Y and square shoulders
+                Transform[] torsoChain = { spine, chest, upperChest, neck };
+                for (int i = 0; i < torsoChain.Length; i++)
+                {
+                    Transform cur = torsoChain[i];
+                    if (cur == null) continue;
+                    Transform next = null;
+                    for (int j = i + 1; j < torsoChain.Length; j++)
+                    {
+                        if (torsoChain[j] != null) { next = torsoChain[j]; break; }
+                    }
+                    if (next == null) next = head;
+                    if (next != null)
+                    {
+                        Vector3 seg = next.position - cur.position;
+                        if (seg.sqrMagnitude > 1e-6f)
+                        {
+                            cur.rotation = Quaternion.FromToRotation(seg.normalized, Vector3.up) * cur.rotation;
+                        }
+                    }
+                }
+
+                Transform torsoYawBone = upperChest ?? chest ?? spine;
+                if (torsoYawBone != null && lUpArm != null && rUpArm != null)
+                {
+                    Vector3 shLat = lUpArm.position - rUpArm.position;
+                    shLat.y = 0f;
+                    if (shLat.sqrMagnitude > 1e-6f)
+                    {
+                        torsoYawBone.rotation = Quaternion.FromToRotation(shLat.normalized, Vector3.left) * torsoYawBone.rotation;
+                    }
+                }
+
+                // 3. Level Left & Right Shoulders + straighten Arms strictly along Vector3.left / Vector3.right
+                AlignBoneToWorldDir(lShoulder, lUpArm, Vector3.left);
+                AlignBoneToWorldDir(lUpArm, lLoArm, Vector3.left);
+                AlignBoneToWorldDir(lLoArm, lHand, Vector3.left);
+
+                AlignBoneToWorldDir(rShoulder, rUpArm, Vector3.right);
+                AlignBoneToWorldDir(rUpArm, rLoArm, Vector3.right);
+                AlignBoneToWorldDir(rLoArm, rHand, Vector3.right);
+
+                // Orient hands flat along T-pose outward axes using middle finger proximal if available
+                Transform lMid = GetBone(hMap, "Left Middle Proximal");
+                Transform rMid = GetBone(hMap, "Right Middle Proximal");
+                AlignBoneToWorldDir(lHand, lMid, Vector3.left);
+                AlignBoneToWorldDir(rHand, rMid, Vector3.right);
+
+                // 4. Straighten Legs strictly along Vector3.down & remove knee twist via Foot->Toes forward vector
+                AlignLegChain(lUpLeg, lLoLeg, lFoot, lToes);
+                AlignLegChain(rUpLeg, rLoLeg, rFoot, rToes);
+
+                // 5. Write modified localRotations back into SkeletonBone[]
+                SkeletonBone[] skel = hd.skeleton;
+                for (int i = 0; i < skel.Length; i++)
+                {
+                    if (skel[i].name == temp.name || skel[i].name == fbxAsset.name) continue;
+                    if (byName.TryGetValue(skel[i].name, out Transform tr))
+                    {
+                        SkeletonBone sb = skel[i];
+                        sb.rotation = tr.localRotation;
+                        skel[i] = sb;
+                    }
+                }
+                hd.skeleton = skel;
+                importer.humanDescription = hd;
+                EditorUtility.SetDirty(importer);
+                importer.SaveAndReimport();
+
+                float lArmErr = lUpArm && lLoArm ? Vector3.Angle(lLoArm.position - lUpArm.position, Vector3.left) : 0f;
+                float rArmErr = rUpArm && rLoArm ? Vector3.Angle(rLoArm.position - rUpArm.position, Vector3.right) : 0f;
+                float lLegErr = lUpLeg && lLoLeg ? Vector3.Angle(lLoLeg.position - lUpLeg.position, Vector3.down) : 0f;
+                float rLegErr = rUpLeg && rLoLeg ? Vector3.Angle(rLoLeg.position - rUpLeg.position, Vector3.down) : 0f;
+                Debug.Log($"[T-POSE] {label,-28} aligned (LArmErr={lArmErr:F1}deg, RArmErr={rArmErr:F1}deg, LLegErr={lLegErr:F1}deg, RLegErr={rLegErr:F1}deg).");
+            }
+            finally
+            {
+                Object.DestroyImmediate(temp);
+            }
+        }
+
+        private static Transform GetBone(Dictionary<string, Transform> map, string humanName)
+        {
+            return map.TryGetValue(humanName, out Transform tr) ? tr : null;
+        }
+
+        private static void AlignBoneToWorldDir(Transform bone, Transform child, Vector3 targetWorldDir)
+        {
+            if (bone == null || child == null) return;
+            Vector3 cur = child.position - bone.position;
+            if (cur.sqrMagnitude < 1e-6f) return;
+            bone.rotation = Quaternion.FromToRotation(cur.normalized, targetWorldDir.normalized) * bone.rotation;
+        }
+
+        private static void AlignLegChain(Transform upLeg, Transform loLeg, Transform foot, Transform toes)
+        {
+            AlignBoneToWorldDir(upLeg, loLeg, Vector3.down);
+            AlignBoneToWorldDir(loLeg, foot, Vector3.down);
+
+            // Twist UpperLeg around Vector3.up so foot & knee point clean forward (+Z)
+            if (upLeg != null && foot != null && toes != null)
+            {
+                Vector3 footFwdXZ = toes.position - foot.position;
+                footFwdXZ.y = 0f;
+                if (footFwdXZ.sqrMagnitude > 1e-6f)
+                {
+                    upLeg.rotation = Quaternion.FromToRotation(footFwdXZ.normalized, Vector3.forward) * upLeg.rotation;
+                }
+            }
+
+            // Re-enforce vertical leg segments after yaw twist and gently align foot forward
+            AlignBoneToWorldDir(upLeg, loLeg, Vector3.down);
+            AlignBoneToWorldDir(loLeg, foot, Vector3.down);
+            if (foot != null && toes != null)
+            {
+                AlignBoneToWorldDir(foot, toes, new Vector3(0f, -0.32f, 0.947f).normalized);
+            }
         }
 
         private static Material BuildChrisMaterial()
@@ -157,7 +372,7 @@ namespace LastSignal.Editor
             }
             mat.SetColor("_BaseColor", Color.white);
             mat.SetFloat("_Metallic", 0.0f);
-            mat.SetFloat("_Smoothness", 0.22f); // Natural matte skin & clothing
+            mat.SetFloat("_Smoothness", 0.22f);
             EditorUtility.SetDirty(mat);
             return mat;
         }
@@ -193,7 +408,7 @@ namespace LastSignal.Editor
             }
         }
 
-        private static AnimationClip ConfigureHumanoidAnimationClip(string animPath, AnimSpec spec, Avatar sourceAvatar)
+        private static AnimationClip ConfigureHumanoidAnimationClip(string animPath, AnimSpec spec)
         {
             ModelImporter importer = AssetImporter.GetAtPath(animPath) as ModelImporter;
             if (importer == null)
@@ -202,14 +417,10 @@ namespace LastSignal.Editor
                 return null;
             }
 
-            // Use CreateFromThisModel because Mixamo Y Bot FBXs have mixamorig:Hips at root whereas Chris_Base wraps it under Armature;
-            // Unity's Humanoid muscle-space retargeting maps Human clips onto Chris_BaseAvatar automatically.
-            bool needsRigImport = importer.animationType != ModelImporterAnimationType.Human
-                               || importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel
-                               || importer.sourceAvatar != null
-                               || !importer.importAnimation;
-
-            if (needsRigImport)
+            if (importer.animationType != ModelImporterAnimationType.Human ||
+                importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel ||
+                importer.sourceAvatar != null ||
+                !importer.importAnimation)
             {
                 importer.globalScale = 1.0f;
                 importer.useFileScale = true;
@@ -220,6 +431,9 @@ namespace LastSignal.Editor
                 importer.materialImportMode = ModelImporterMaterialImportMode.None;
                 importer.SaveAndReimport();
             }
+
+            // Enforce clean T-Pose on the animation Avatar so Frame 0 does not distort muscle retargeting
+            EnforceTPoseOnModelImporter(importer, animPath, spec.ClipName);
 
             ModelImporterClipAnimation[] clips = importer.clipAnimations;
             if (clips == null || clips.Length == 0)
@@ -266,8 +480,29 @@ namespace LastSignal.Editor
                 return null;
             }
 
-            Debug.Log($"[CLIP] {spec.FileName,-42} -> '{outClip.name}' (len={outClip.length:F2}s, loop={outClip.isLooping}, human={outClip.humanMotion})");
+            Debug.Log($"[CLIP] {spec.FileName,-42} -> '{outClip.name}' (len={outClip.length:F2}s, fps={outClip.frameRate:F1}, loop={outClip.isLooping}, human={outClip.humanMotion})");
             return outClip;
+        }
+
+        private static AvatarMask GetOrCreateLeftArmMask()
+        {
+            AvatarMask mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(LeftArmMaskPath);
+            if (mask == null)
+            {
+                mask = new AvatarMask();
+                AssetDatabase.CreateAsset(mask, LeftArmMaskPath);
+            }
+
+            int partCount = (int)AvatarMaskBodyPart.LastBodyPart;
+            for (int i = 0; i < partCount; i++)
+            {
+                AvatarMaskBodyPart part = (AvatarMaskBodyPart)i;
+                bool enable = part == AvatarMaskBodyPart.LeftArm || part == AvatarMaskBodyPart.LeftFingers;
+                mask.SetHumanoidBodyPartActive(part, enable);
+            }
+            EditorUtility.SetDirty(mask);
+            AssetDatabase.SaveAssets();
+            return mask;
         }
 
         private static AnimatorController BuildAnimatorController(Dictionary<string, AnimationClip> clips)
@@ -306,11 +541,18 @@ namespace LastSignal.Editor
             ac.AddParameter("AttackMelee", AnimatorControllerParameterType.Trigger);
             ac.AddParameter("AttackUnarmed", AnimatorControllerParameterType.Trigger);
             ac.AddParameter("FireRifle", AnimatorControllerParameterType.Trigger);
+            ac.AddParameter("IsTorchOn", AnimatorControllerParameterType.Bool);
+
+            // Configure Base Layer iKPass = true
+            AnimatorControllerLayer[] baseLayers = ac.layers;
+            baseLayers[0].iKPass = true;
+            ac.layers = baseLayers;
 
             AnimatorStateMachine sm = ac.layers[0].stateMachine;
 
-            // 1. Locomotion 1D Blend Tree (0 = Idle, 0.5 = Walking, 1.0 = Running)
+            // 1. Locomotion 1D Blend Tree (0 = Idle, 0.5 = Walking, 1.0 = Running @ 0.96 cadence + Foot IK)
             AnimatorState locoState = ac.CreateBlendTreeInController("Locomotion", out BlendTree locoTree, 0);
+            locoState.iKOnFeet = true;
             locoTree.name = "Locomotion_Blend";
             locoTree.blendType = BlendTreeType.Simple1D;
             locoTree.blendParameter = "Speed";
@@ -319,6 +561,17 @@ namespace LastSignal.Editor
             if (clips.TryGetValue("Idle", out AnimationClip idleClip)) locoTree.AddChild(idleClip, 0.0f);
             if (clips.TryGetValue("Walking", out AnimationClip walkClip)) locoTree.AddChild(walkClip, 0.5f);
             if (clips.TryGetValue("Running", out AnimationClip runClip)) locoTree.AddChild(runClip, 1.0f);
+
+            ChildMotion[] children = locoTree.children;
+            for (int i = 0; i < children.Length; i++)
+            {
+                if (children[i].motion != null && children[i].motion.name == "Running")
+                {
+                    children[i].timeScale = 0.96f;
+                }
+                Debug.Log($"[BLENDTREE] Child[{i}] clip='{children[i].motion?.name}' threshold={children[i].threshold:F2} timeScale={children[i].timeScale:F2}");
+            }
+            locoTree.children = children;
             sm.defaultState = locoState;
 
             // 2. Airborne / Jump (JumpingDown)
@@ -402,14 +655,27 @@ namespace LastSignal.Editor
                 tRespawn.duration = 0.12f;
             }
 
-            // 6. Phase 6/7 Combat Triggers (pre-wired)
-            AddOneShotCombatState(sm, locoState, clips, "AttackMelee", "AttackMelee", 0.88f);
-            AddOneShotCombatState(sm, locoState, clips, "AttackUnarmed", "AttackUnarmed", 0.88f);
-            AddOneShotCombatState(sm, locoState, clips, "FireRifle", "FireRifle", 0.85f);
+            // 6. Snappy Hunting & Combat Triggers (Knife Slash & Stone Throw + Rifle)
+            AddOneShotCombatState(sm, locoState, clips, "AttackMelee",   "AttackMelee",   exitTime: 0.58f, speed: 1.65f);
+            AddOneShotCombatState(sm, locoState, clips, "AttackUnarmed", "AttackUnarmed", exitTime: 0.55f, speed: 1.50f);
+            AddOneShotCombatState(sm, locoState, clips, "FireRifle",     "FireRifle",     exitTime: 0.85f, speed: 1.00f);
+
+            // 7. Layer 1: Upper-Body Left-Arm Flashlight Hold IK Layer
+            AvatarMask leftMask = GetOrCreateLeftArmMask();
+            ac.AddLayer("LeftArm_Torch");
+            AnimatorControllerLayer[] allLayers = ac.layers;
+            allLayers[1].avatarMask = leftMask;
+            allLayers[1].defaultWeight = 1.0f;
+            allLayers[1].blendingMode = AnimatorLayerBlendingMode.Override;
+            allLayers[1].iKPass = true;
+            AnimatorState torchOverlayState = allLayers[1].stateMachine.AddState("LeftArm_IK_Holder");
+            torchOverlayState.motion = null;
+            allLayers[1].stateMachine.defaultState = torchOverlayState;
+            ac.layers = allLayers;
 
             EditorUtility.SetDirty(ac);
             AssetDatabase.SaveAssets();
-            Debug.Log($"[PASS] Built AnimatorController '{ChrisControllerPath}' with {sm.states.Length} states.");
+            Debug.Log($"[PASS] Built AnimatorController '{ChrisControllerPath}' (Layers={ac.layers.Length}, FootIK={locoState.iKOnFeet}, TorchLayerIK={ac.layers[1].iKPass}).");
             return ac;
         }
 
@@ -419,16 +685,18 @@ namespace LastSignal.Editor
             Dictionary<string, AnimationClip> clips,
             string stateAndParamName,
             string clipKey,
-            float exitTime)
+            float exitTime,
+            float speed)
         {
             if (!clips.TryGetValue(clipKey, out AnimationClip clip)) return;
             AnimatorState state = sm.AddState(stateAndParamName);
             state.motion = clip;
+            state.speed = speed;
 
             var tIn = locoState.AddTransition(state);
             tIn.AddCondition(AnimatorConditionMode.If, 0f, stateAndParamName);
             tIn.hasExitTime = false;
-            tIn.duration = 0.12f;
+            tIn.duration = 0.08f;
 
             var tOut = state.AddTransition(locoState);
             tOut.hasExitTime = true;

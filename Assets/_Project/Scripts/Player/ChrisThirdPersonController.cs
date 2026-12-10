@@ -32,6 +32,7 @@ namespace LastSignal.Player
         [SerializeField] private ThirdPersonCameraRig cameraRig;
         [SerializeField] private PlayerInteractor interactor;
         [SerializeField] private PlayerInventory inventory;
+        [SerializeField] private ChrisHandIKAndProps handProps;
         [SerializeField] private Light torchLight;
 
         private CharacterController _cc;
@@ -48,10 +49,14 @@ namespace LastSignal.Player
         private static readonly int HashInteract = Animator.StringToHash("Interact");
         private static readonly int HashHit = Animator.StringToHash("Hit");
         private static readonly int HashIsDead = Animator.StringToHash("IsDead");
+        private static readonly int HashIsTorchOn = Animator.StringToHash("IsTorchOn");
+        private static readonly int HashAttackMelee = Animator.StringToHash("AttackMelee");
+        private static readonly int HashAttackUnarmed = Animator.StringToHash("AttackUnarmed");
 
         public PlayerMoveMode CurrentMoveMode { get; private set; } = PlayerMoveMode.Idle;
         public bool IsTorchOn => _isTorchOn;
         public bool IsPaused => _isPaused;
+        public bool IsDead => _isDead;
 
         public void WireReferences(Animator anim, ThirdPersonCameraRig rig, PlayerInteractor playerInteractor, Light torch)
         {
@@ -59,6 +64,7 @@ namespace LastSignal.Player
             cameraRig = rig;
             interactor = playerInteractor;
             torchLight = torch;
+            if (handProps == null && anim != null) handProps = anim.GetComponent<ChrisHandIKAndProps>();
         }
 
         public void SetPaused(bool paused)
@@ -79,6 +85,22 @@ namespace LastSignal.Player
             if (animator != null && !_isDead)
             {
                 animator.SetTrigger(HashInteract);
+            }
+        }
+
+        public void TriggerMeleeAnimation()
+        {
+            if (animator != null && !_isDead)
+            {
+                animator.SetTrigger(HashAttackMelee);
+            }
+        }
+
+        public void TriggerThrowAnimation()
+        {
+            if (animator != null && !_isDead)
+            {
+                animator.SetTrigger(HashAttackUnarmed);
             }
         }
 
@@ -127,8 +149,13 @@ namespace LastSignal.Player
             if (animator == null) animator = GetComponentInChildren<Animator>();
             if (interactor == null) interactor = GetComponent<PlayerInteractor>();
             if (inventory == null) inventory = GetComponent<PlayerInventory>();
+            if (handProps == null) handProps = GetComponentInChildren<ChrisHandIKAndProps>(true);
             if (cameraRig == null && Camera.main != null) cameraRig = Camera.main.GetComponent<ThirdPersonCameraRig>();
-            if (animator != null) animator.applyRootMotion = false;
+            if (animator != null)
+            {
+                animator.applyRootMotion = false;
+                animator.SetBool(HashIsTorchOn, _isTorchOn);
+            }
             if (torchLight != null) torchLight.enabled = _isTorchOn;
         }
 
@@ -163,7 +190,7 @@ namespace LastSignal.Player
                 }
                 else if (Keyboard.current.qKey.wasPressedThisFrame)
                 {
-                    inventory?.TryEatCannedFood();
+                    inventory?.TryEatBestFood();
                 }
             }
 
@@ -280,6 +307,7 @@ namespace LastSignal.Player
             {
                 _isTorchOn = false;
                 if (torchLight != null) torchLight.enabled = false;
+                if (animator != null) animator.SetBool(HashIsTorchOn, false);
                 SurvivalHUD.Instance?.RefreshTorchBadge(false);
                 SurvivalHUD.Instance?.ShowToast("Flashlight required \u2014 check the crashed plane", 3.5f);
                 return;
@@ -290,6 +318,10 @@ namespace LastSignal.Player
             {
                 torchLight.enabled = _isTorchOn;
             }
+            if (animator != null)
+            {
+                animator.SetBool(HashIsTorchOn, _isTorchOn);
+            }
             if (SurvivalHUD.Instance != null)
             {
                 SurvivalHUD.Instance.RefreshTorchBadge(_isTorchOn);
@@ -298,7 +330,7 @@ namespace LastSignal.Player
 
         private void AimTorch()
         {
-            if (torchLight == null || !_isTorchOn || cameraRig == null) return;
+            if (handProps != null || torchLight == null || !_isTorchOn || cameraRig == null) return;
             Quaternion aim = Quaternion.Euler(cameraRig.Pitch, cameraRig.Yaw, 0f);
             torchLight.transform.rotation = Quaternion.Slerp(
                 torchLight.transform.rotation,

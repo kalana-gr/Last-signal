@@ -66,6 +66,7 @@ namespace LastSignal.Editor
             Sprite whiteSprite = GetOrCreateWhiteSprite();
             Sprite mapSprite = EnsureMapSprite();
             Sprite arrowSprite = EnsurePlayerArrowSprite();
+            WireWildlifeAndHunting.EnsureToolPropAndWildlifeMaterials();
             Dictionary<PropMatKind, Material> propMats = BuildPropMaterials();
 
             // 3. Place all World Pickups & Crew Clues
@@ -376,17 +377,18 @@ namespace LastSignal.Editor
 
             // Loose Aegis-4 gear (all cleanly seated on crates, pedestal, cabin deck, and wing debris)
             SpawnPickupAt(root.transform, "Pickup_Aegis4_Backpack", "Aegis4_Backpack",
-                "Take Field Backpack", BlenderToWorld(plane, -9.1f, -1.42f, 0.89f), plane.rotation,
+                "Take Field Backpack", BlenderToWorld(plane, -8.4f, -0.75f, 0.42f), plane.rotation,
                 new[] { new ItemGrant(ItemId.Backpack, 1) }, PropStyle.Backpack, mats);
 
             SpawnPickupAt(root.transform, "Pickup_Aegis4_Torch", "Aegis4_Torch",
-                "Take Tactical Flashlight", BlenderToWorld(plane, -9.0f, 1.42f, 0.93f), plane.rotation,
-                new[] { new ItemGrant(ItemId.Torch, 1) }, PropStyle.Torch, mats,
+                "Take Tactical Flashlight", BlenderToWorld(plane, -9.1f, -1.42f, 0.89f), plane.rotation,
+                new[] { new ItemGrant(ItemId.Torch, 1) }, PropStyle.TorchFbx, mats,
                 subtitle: "Tactical Flashlight acquired. Press [F] to toggle light in dark interiors and caves.");
 
             SpawnPickupAt(root.transform, "Pickup_Aegis4_Knife", "Aegis4_SurvivalKnife",
-                "Take Survival Knife", BlenderToWorld(plane, 3.75f, -1.42f, 0.86f), plane.rotation,
-                new[] { new ItemGrant(ItemId.SurvivalKnife, 1) }, PropStyle.Knife, mats);
+                "Take Survival Knife", BlenderToWorld(plane, -9.0f, 1.42f, 0.93f), plane.rotation * Quaternion.Euler(0f, 35f, 0f),
+                new[] { new ItemGrant(ItemId.SurvivalKnife, 1) }, PropStyle.KnifeFbx, mats,
+                subtitle: "Survival Knife acquired! Press [1] to equip & Left-Click to slash.");
 
             SpawnPickupAt(root.transform, "Pickup_Aegis4_SatPhone", "Aegis4_BrokenSatPhone",
                 "Inspect Damaged Sat-Phone", BlenderToWorld(plane, 10.85f, 0.0f, 1.29f), plane.rotation,
@@ -399,6 +401,15 @@ namespace LastSignal.Editor
 
             SpawnPickupAt(root.transform, "Pickup_Aegis4_Food2", "Aegis4_Food2",
                 "Take Canned Rations", BlenderToWorld(plane, 1.2f, -0.92f, 0.42f), plane.rotation,
+                new[] { new ItemGrant(ItemId.CannedFood, 1) }, PropStyle.RationCan, mats);
+
+            SpawnPickupAt(root.transform, "Pickup_Aegis4_Food3", "Aegis4_Food3",
+                "Take Canned Rations", BlenderToWorld(plane, 5.2f, -0.88f, 0.42f), plane.rotation,
+                new[] { new ItemGrant(ItemId.CannedFood, 1) }, PropStyle.RationCan, mats);
+
+            Vector3 extFoodPos = new Vector3(312f, terrain.SampleHeight(new Vector3(312f, 0f, 558f)) + baseY, 558f);
+            SpawnPickupAt(root.transform, "Pickup_Aegis4_Food4", "Aegis4_Food4",
+                "Take Canned Rations", extFoodPos, Quaternion.Euler(0f, 35f, 0f),
                 new[] { new ItemGrant(ItemId.CannedFood, 1) }, PropStyle.RationCan, mats);
 
             SpawnPickupAt(root.transform, "Pickup_Aegis4_Circuit1", "Aegis4_Circuit1",
@@ -564,6 +575,55 @@ namespace LastSignal.Editor
                     }, PropStyle.GeneratorBundle, mats,
                     subtitle: "Final Tower components recovered! Decontaminate the lab via the Master Control Room panel.");
             }
+
+            // --- H. Early-Survival Food: Parachute Landing, Hidden Scout Camp, Supply Truck & 12 Coconuts ---
+            float landingFoodY = terrain.SampleHeight(new Vector3(605.2f, 0f, 172.8f)) + baseY;
+            SpawnPickupAt(root.transform, "Pickup_Landing_StarterFood", "Landing_StarterFood",
+                "Take Emergency Canned Rations", new Vector3(605.2f, landingFoodY, 172.8f), Quaternion.Euler(0f, 20f, 0f),
+                new[] { new ItemGrant(ItemId.CannedFood, 1) }, PropStyle.RationCan, mats,
+                subtitle: "Emergency survival ration secured. Press [Q] to eat whenever hungry.");
+
+            // Hidden Scout Camp (410, 320) — 3 CannedFood pickups around campfire & supply crate
+            Transform camp = GameObject.Find("World_Landmarks/PF_Landmark_ScoutCamp")?.transform;
+            Vector3 campBase = camp != null ? camp.position : new Vector3(410f, terrain.SampleHeight(new Vector3(410f, 0f, 320f)) + baseY, 320f);
+            Vector2[] campOffsets = { new Vector2(-1.4f, 0.8f), new Vector2(1.8f, -1.1f), new Vector2(0.4f, 2.2f) };
+            for (int i = 0; i < campOffsets.Length; i++)
+            {
+                float fx = campBase.x + campOffsets[i].x;
+                float fz = campBase.z + campOffsets[i].y;
+                float fy = terrain.SampleHeight(new Vector3(fx, 0f, fz)) + baseY;
+                SpawnPickupAt(root.transform, $"Pickup_ScoutCamp_Food{i + 1}", $"ScoutCamp_Food{i + 1}",
+                    "Take Scout Camp Rations", new Vector3(fx, fy, fz), Quaternion.Euler(0f, i * 75f, 0f),
+                    new[] { new ItemGrant(ItemId.CannedFood, 1) }, PropStyle.RationCan, mats);
+            }
+
+            // Wrecked Supply Truck Bend (770, 480) — 2 CannedFood pickups beside truck
+            Vector2[] truckCoords = { new Vector2(768.2f, 478.2f), new Vector2(772.4f, 481.6f) };
+            for (int i = 0; i < truckCoords.Length; i++)
+            {
+                float fy = terrain.SampleHeight(new Vector3(truckCoords[i].x, 0f, truckCoords[i].y)) + baseY;
+                SpawnPickupAt(root.transform, $"Pickup_SupplyTruck_Food{i + 1}", $"SupplyTruck_Food{i + 1}",
+                    "Take Supply Truck Rations", new Vector3(truckCoords[i].x, fy, truckCoords[i].y), Quaternion.Euler(0f, -45f + i * 35f, 0f),
+                    new[] { new ItemGrant(ItemId.CannedFood, 1) }, PropStyle.RationCan, mats);
+            }
+
+            // 12 Coastal Coconuts beneath palms near Parachute Landing & Coastal Trails
+            Vector2[] coconutSpots =
+            {
+                new Vector2(588f, 162f), new Vector2(594f, 156f), new Vector2(609f, 158f), new Vector2(618f, 165f),
+                new Vector2(628f, 174f), new Vector2(574f, 171f), new Vector2(562f, 182f), new Vector2(638f, 186f),
+                new Vector2(648f, 160f), new Vector2(552f, 165f), new Vector2(614f, 194f), new Vector2(582f, 198f)
+            };
+            for (int i = 0; i < coconutSpots.Length; i++)
+            {
+                float cx = coconutSpots[i].x;
+                float cz = coconutSpots[i].y;
+                float cy = terrain.SampleHeight(new Vector3(cx, 0f, cz)) + baseY;
+                if (cy < 14.6f) cy = 14.8f;
+                SpawnPickupAt(root.transform, $"Pickup_Coconut_{i + 1:00}", $"Coconut_{i + 1:00}",
+                    "Take Fresh Coconut (+18 Hunger)", new Vector3(cx, cy, cz), Quaternion.Euler(0f, i * 47f, 0f),
+                    new[] { new ItemGrant(ItemId.Coconut, 1) }, PropStyle.CoconutFbx, mats);
+            }
         }
 
         private static void SetupCrewClueSlot(
@@ -614,7 +674,10 @@ namespace LastSignal.Editor
         {
             Backpack,
             Torch,
+            TorchFbx,
             Knife,
+            KnifeFbx,
+            CoconutFbx,
             SatPhone,
             RationCan,
             CircuitBoard,
@@ -674,9 +737,18 @@ namespace LastSignal.Editor
                     MakePart(parent, PrimitiveType.Cylinder, new Vector3(0f, 0.06f, 0f), new Vector3(0.08f, 0.16f, 0.08f), mats[PropMatKind.Gunmetal], Quaternion.Euler(90f, 20f, 0f));
                     MakePart(parent, PrimitiveType.Cylinder, new Vector3(0.05f, 0.06f, 0.14f), new Vector3(0.10f, 0.04f, 0.10f), mats[PropMatKind.TorchAmber], Quaternion.Euler(90f, 20f, 0f));
                     break;
+                case PropStyle.TorchFbx:
+                    InstantiateFbxVisual(parent, "Assets/_Project/Models/Props/Tool_Flashlight.fbx", new Vector3(0f, 0.04f, 0f), 1.35f, Quaternion.Euler(0f, 25f, 0f));
+                    break;
                 case PropStyle.Knife:
                     MakePart(parent, PrimitiveType.Cube, new Vector3(0f, 0.03f, 0.08f), new Vector3(0.06f, 0.02f, 0.26f), mats[PropMatKind.Gunmetal]);
                     MakePart(parent, PrimitiveType.Cube, new Vector3(0f, 0.03f, -0.10f), new Vector3(0.05f, 0.04f, 0.14f), mats[PropMatKind.GearOlive]);
+                    break;
+                case PropStyle.KnifeFbx:
+                    InstantiateFbxVisual(parent, "Assets/_Project/Models/Props/Weapon_SurvivalKnife.fbx", new Vector3(0f, 0.035f, 0f), 1.45f, Quaternion.identity);
+                    break;
+                case PropStyle.CoconutFbx:
+                    InstantiateFbxVisual(parent, "Assets/_Project/Models/Props/Prop_Coconut.fbx", Vector3.zero, 1.15f, Quaternion.identity);
                     break;
                 case PropStyle.SatPhone:
                     MakePart(parent, PrimitiveType.Cube, new Vector3(0f, 0.03f, 0f), new Vector3(0.14f, 0.05f, 0.24f), mats[PropMatKind.Gunmetal]);
@@ -724,6 +796,17 @@ namespace LastSignal.Editor
                     MakePart(parent, PrimitiveType.Cube, new Vector3(0.24f, 0.14f, 0.04f), new Vector3(0.34f, 0.26f, 0.28f), mats[PropMatKind.CircuitPcb]);
                     break;
             }
+        }
+
+        private static void InstantiateFbxVisual(Transform parent, string assetPath, Vector3 localPos, float scale, Quaternion rot)
+        {
+            GameObject fbx = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (fbx == null) return;
+            GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(fbx, parent);
+            inst.transform.localPosition = localPos;
+            inst.transform.localRotation = rot;
+            inst.transform.localScale = Vector3.one * scale;
+            foreach (Collider c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
         }
 
         private static void MakePart(Transform parent, PrimitiveType type, Vector3 localPos, Vector3 scale, Material mat, Quaternion? rot = null)
@@ -1391,22 +1474,33 @@ namespace LastSignal.Editor
             sh.anchorMin = new Vector2(0f, 1f); sh.anchorMax = new Vector2(1f, 1f);
             sh.pivot = new Vector2(0f, 1f); sh.anchoredPosition = new Vector2(16f, -432f); sh.sizeDelta = new Vector2(-32f, 24f);
 
-            Text foodTxt = MakeText("FoodTxt", left.transform, font, "Canned Food: 0", 14, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+            Text foodTxt = MakeText("FoodTxt", left.transform, font, "Canned Rations: 0", 13, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
             RectTransform ftr = foodTxt.rectTransform;
             ftr.anchorMin = new Vector2(0f, 1f); ftr.anchorMax = new Vector2(1f, 1f);
-            ftr.pivot = new Vector2(0f, 1f); ftr.anchoredPosition = new Vector2(16f, -468f); ftr.sizeDelta = new Vector2(-220f, 28f);
+            ftr.pivot = new Vector2(0f, 1f); ftr.anchoredPosition = new Vector2(16f, -456f); ftr.sizeDelta = new Vector2(-210f, 26f);
+            Button eatBtn = MakeButton("Btn_EatFood", left.transform, font, whiteSprite, new Vector2(162f, -455f), new Vector2(148f, 28f), "EAT (+35)", new Color(0.22f, 0.52f, 0.28f, 1f));
 
-            Button eatBtn = MakeButton("Btn_EatFood", left.transform, font, whiteSprite, new Vector2(160f, -465f), new Vector2(156f, 36f), "EAT (+35 HUNGER)", new Color(0.22f, 0.52f, 0.28f, 1f));
+            Text cocoTxt = MakeText("CoconutTxt", left.transform, font, "Fresh Coconuts: 0", 13, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+            RectTransform cr2 = cocoTxt.rectTransform;
+            cr2.anchorMin = new Vector2(0f, 1f); cr2.anchorMax = new Vector2(1f, 1f);
+            cr2.pivot = new Vector2(0f, 1f); cr2.anchoredPosition = new Vector2(16f, -488f); cr2.sizeDelta = new Vector2(-210f, 26f);
+            Button eatCocoBtn = MakeButton("Btn_EatCoconut", left.transform, font, whiteSprite, new Vector2(162f, -487f), new Vector2(148f, 28f), "EAT (+18)", new Color(0.22f, 0.52f, 0.28f, 1f));
+
+            Text meatTxt = MakeText("MeatTxt", left.transform, font, "Wild Game Meat: 0", 13, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+            RectTransform mr2 = meatTxt.rectTransform;
+            mr2.anchorMin = new Vector2(0f, 1f); mr2.anchorMax = new Vector2(1f, 1f);
+            mr2.pivot = new Vector2(0f, 1f); mr2.anchoredPosition = new Vector2(16f, -520f); mr2.sizeDelta = new Vector2(-210f, 26f);
+            Button eatMeatBtn = MakeButton("Btn_EatMeat", left.transform, font, whiteSprite, new Vector2(162f, -519f), new Vector2(148f, 28f), "EAT (+30)", new Color(0.22f, 0.52f, 0.28f, 1f));
 
             Text pAmmoTxt = MakeText("PistolAmmoTxt", left.transform, font, "9mm Ammo: 0", 13, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.84f, 0.88f, 0.92f, 1f));
             RectTransform par = pAmmoTxt.rectTransform;
             par.anchorMin = new Vector2(0f, 1f); par.anchorMax = new Vector2(1f, 1f);
-            par.pivot = new Vector2(0f, 1f); par.anchoredPosition = new Vector2(16f, -514f); par.sizeDelta = new Vector2(-32f, 24f);
+            par.pivot = new Vector2(0f, 1f); par.anchoredPosition = new Vector2(16f, -554f); par.sizeDelta = new Vector2(-260f, 22f);
 
             Text rAmmoTxt = MakeText("RifleAmmoTxt", left.transform, font, ".308 Ammo: 0", 13, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.84f, 0.88f, 0.92f, 1f));
             RectTransform rar = rAmmoTxt.rectTransform;
             rar.anchorMin = new Vector2(0f, 1f); rar.anchorMax = new Vector2(1f, 1f);
-            rar.pivot = new Vector2(0f, 1f); rar.anchoredPosition = new Vector2(16f, -544f); rar.sizeDelta = new Vector2(-32f, 24f);
+            rar.pivot = new Vector2(0f, 1f); rar.anchoredPosition = new Vector2(260f, -554f); rar.sizeDelta = new Vector2(-276f, 22f);
 
             // Right Column: Lore Notes & Clues Reader (596x610)
             GameObject right = MakePanel("Right_JournalColumn", frame.transform, new Vector2(1f, 1f), new Vector2(1f, 1f),
@@ -1457,9 +1551,13 @@ namespace LastSignal.Editor
             so.FindProperty("repairCircuitsFill").objectReferenceValue = circFill;
             so.FindProperty("repairBatteriesFill").objectReferenceValue = battFill;
             so.FindProperty("foodCountText").objectReferenceValue = foodTxt;
+            so.FindProperty("coconutCountText").objectReferenceValue = cocoTxt;
+            so.FindProperty("meatCountText").objectReferenceValue = meatTxt;
             so.FindProperty("pistolAmmoText").objectReferenceValue = pAmmoTxt;
             so.FindProperty("rifleAmmoText").objectReferenceValue = rAmmoTxt;
             so.FindProperty("eatFoodButton").objectReferenceValue = eatBtn;
+            so.FindProperty("eatCoconutButton").objectReferenceValue = eatCocoBtn;
+            so.FindProperty("eatMeatButton").objectReferenceValue = eatMeatBtn;
             so.FindProperty("noteListContainer").objectReferenceValue = listPanel.transform;
             so.FindProperty("selectedNoteTitleText").objectReferenceValue = selTitle;
             so.FindProperty("selectedNoteBodyText").objectReferenceValue = selBody;
@@ -1594,7 +1692,7 @@ namespace LastSignal.Editor
             {
                 ItemId.Backpack, ItemId.SurvivalKnife, ItemId.Torch, ItemId.BrokenSatPhone,
                 ItemId.Pistol9mm, ItemId.HuntingRifle, ItemId.HazmatSuit, ItemId.GasMask,
-                ItemId.CannedFood, ItemId.PistolAmmo, ItemId.RifleAmmo,
+                ItemId.CannedFood, ItemId.Coconut, ItemId.PistolAmmo, ItemId.RifleAmmo,
                 ItemId.Note_OutpostPinClue, ItemId.Doc_LabRadiation, ItemId.Map_CoastalShipRoute
             };
             foreach (ItemId req in requiredItems)

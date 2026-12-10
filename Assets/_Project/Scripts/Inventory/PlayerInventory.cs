@@ -141,11 +141,16 @@ namespace LastSignal.Inventory
             }
         }
 
-        public bool TryEatCannedFood()
+        public int GetTotalFoodCount()
         {
-            if (GetCount(ItemId.CannedFood) <= 0)
+            return GetCount(ItemId.Coconut) + GetCount(ItemId.WildMeat) + GetCount(ItemId.CannedFood);
+        }
+
+        public bool TryEatBestFood()
+        {
+            if (GetTotalFoodCount() <= 0)
             {
-                SurvivalHUD.Instance?.ShowToast("No Canned Food in inventory", 2.2f);
+                SurvivalHUD.Instance?.ShowToast("No Food in inventory \u2014 gather coconuts, hunt birds/rabbits [G], or loot rations", 3.0f);
                 return false;
             }
             if (_survival == null) return false;
@@ -155,10 +160,39 @@ namespace LastSignal.Inventory
                 return false;
             }
 
-            if (!ConsumeItem(ItemId.CannedFood, 1)) return false;
-            _survival.EatFood(35f);
-            SurvivalHUD.Instance?.ShowToast("+35 HUNGER \u2014 CANNED RATIONS CONSUMED", 2.8f);
+            if (HasItem(ItemId.Coconut)) return TryEatSpecificFood(ItemId.Coconut);
+            if (HasItem(ItemId.WildMeat)) return TryEatSpecificFood(ItemId.WildMeat);
+            return TryEatSpecificFood(ItemId.CannedFood);
+        }
+
+        public bool TryEatSpecificFood(ItemId foodId)
+        {
+            float restore = foodId == ItemId.Coconut ? 18f :
+                            foodId == ItemId.WildMeat ? 30f :
+                            foodId == ItemId.CannedFood ? 35f : 0f;
+            if (restore <= 0f) return false;
+
+            if (GetCount(foodId) <= 0)
+            {
+                SurvivalHUD.Instance?.ShowToast($"No {ItemCatalog.GetDisplayName(foodId)} in inventory", 2.2f);
+                return false;
+            }
+            if (_survival == null) return false;
+            if (_survival.Hunger >= _survival.MaxHunger - 0.5f)
+            {
+                SurvivalHUD.Instance?.ShowToast("Hunger is already full", 2.0f);
+                return false;
+            }
+
+            if (!ConsumeItem(foodId, 1)) return false;
+            _survival.EatFood(restore);
+            SurvivalHUD.Instance?.ShowToast($"+{Mathf.RoundToInt(restore)} HUNGER \u2014 {ItemCatalog.GetDisplayName(foodId).ToUpperInvariant()} CONSUMED", 2.8f);
             return true;
+        }
+
+        public bool TryEatCannedFood()
+        {
+            return TryEatSpecificFood(ItemId.CannedFood);
         }
 
         public void RecordCrewClueDigit(int crewIndex, int digit, string crewName, string quote)

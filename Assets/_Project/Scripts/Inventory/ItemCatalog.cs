@@ -126,6 +126,22 @@ namespace LastSignal.Inventory
                 true,
                 "Preserved expedition rations. Press [Q] or click Eat in Inventory to restore +35 Hunger."),
 
+            [ItemId.Coconut] = new ItemDefinition(
+                ItemId.Coconut,
+                "Fresh Coconut",
+                "COCONUT",
+                ItemCategory.Supply,
+                true,
+                "Hydrating coastal coconut gathered under Kora Atoll palms. Restores +18 Hunger."),
+
+            [ItemId.WildMeat] = new ItemDefinition(
+                ItemId.WildMeat,
+                "Wild Game Meat",
+                "MEAT",
+                ItemCategory.Supply,
+                true,
+                "Fresh jungle rabbit or tropical bird meat hunted in the wild. Restores +30 Hunger."),
+
             [ItemId.PistolAmmo] = new ItemDefinition(
                 ItemId.PistolAmmo,
                 "9mm Ammunition",

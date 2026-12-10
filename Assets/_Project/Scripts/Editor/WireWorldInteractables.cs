@@ -20,6 +20,10 @@ namespace LastSignal.Editor
 {
     public static class WireWorldInteractables
     {
+        [Header("Player Rig")]
+        public const string FlashlightFbxPath = "Assets/_Project/Models/Props/Tool_Flashlight.fbx";
+        public const string KnifeFbxPath = "Assets/_Project/Models/Props/Weapon_SurvivalKnife.fbx";
+
         private const string PlayerPrefabsDir = "Assets/_Project/Prefabs/Player";
         private const string PlayerPrefabPath = PlayerPrefabsDir + "/PF_Player_Chris.prefab";
 
@@ -81,9 +85,17 @@ namespace LastSignal.Editor
             cc.slopeLimit = 45f;
 
             ChrisThirdPersonController ctrl = root.AddComponent<ChrisThirdPersonController>();
-            root.AddComponent<PlayerSurvivalSystem>();
-            root.AddComponent<PlayerInventory>();
+            PlayerSurvivalSystem surv = root.AddComponent<PlayerSurvivalSystem>();
+            surv.ApplyBalancedRates();
+            PlayerInventory inv = root.AddComponent<PlayerInventory>();
+            PlayerHuntingController hunting = root.AddComponent<PlayerHuntingController>();
             PlayerInteractor interactor = root.AddComponent<PlayerInteractor>();
+
+            var matMap = WireWildlifeAndHunting.EnsureToolPropAndWildlifeMaterials();
+            if (matMap.TryGetValue("Mat_Prop_VolcanicStone", out Material stoneMat))
+            {
+                hunting.SetStoneMaterial(stoneMat);
+            }
 
             // Child Visual Rig scaled cleanly to exact 1.80m
             GameObject baseFbx = AssetDatabase.LoadAssetAtPath<GameObject>(SetupChrisCharacter.ChrisBaseFbxPath);
@@ -111,19 +123,38 @@ namespace LastSignal.Editor
             camTarget.transform.SetParent(root.transform, false);
             camTarget.transform.localPosition = new Vector3(0f, 1.55f, 0f);
 
-            // Tactical Flashlight / Torch SpotLight
+            // Mount Tool_Flashlight in LeftHand & Torch_Light at lens barrel tip
+            Transform leftHand = FindChildRecursive(model.transform, "mixamorig:LeftHand")?.transform ?? model.transform;
+            GameObject flashParent = new GameObject("LeftHand_FlashlightMount");
+            flashParent.transform.SetParent(leftHand, false);
+            flashParent.transform.localPosition = new Vector3(0.01f, 0.045f, 0.015f);
+            flashParent.transform.localRotation = Quaternion.identity;
+            flashParent.transform.localScale = Vector3.one / Mathf.Max(0.01f, normalizedScale);
+
+            GameObject flashFbx = AssetDatabase.LoadAssetAtPath<GameObject>(FlashlightFbxPath);
+            GameObject flashlightGo = flashFbx != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(flashFbx, flashParent.transform)
+                : GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            flashlightGo.name = "Tool_Flashlight";
+            flashlightGo.transform.localPosition = Vector3.zero;
+            flashlightGo.transform.localRotation = Quaternion.identity;
+            foreach (Collider col in flashlightGo.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+
+            Renderer lensRenderer = FindChildRecursive(flashlightGo.transform, "Flashlight_Lens")?.GetComponent<Renderer>();
+            Transform lensTip = FindChildRecursive(flashlightGo.transform, "Torch_LensTip")?.transform ?? flashlightGo.transform;
+
             GameObject torchGo = new GameObject("Torch_Light");
-            torchGo.transform.SetParent(root.transform, false);
-            torchGo.transform.localPosition = new Vector3(0.26f, 1.42f, 0.28f);
+            torchGo.transform.SetParent(lensTip, false);
+            torchGo.transform.localPosition = lensTip == flashlightGo.transform ? new Vector3(0f, 0f, 0.16f) : Vector3.zero;
             torchGo.transform.localRotation = Quaternion.identity;
 
             Light torch = torchGo.AddComponent<Light>();
             torch.type = LightType.Spot;
             torch.color = new Color(1.0f, 0.949f, 0.847f); // #FFF2D8 warm white
-            torch.range = 32f;
+            torch.range = 34f;
             torch.spotAngle = 52f;
             torch.innerSpotAngle = 28f;
-            torch.intensity = 5.2f;
+            torch.intensity = 5.4f;
             torch.shadows = LightShadows.Soft;
             torch.enabled = false;
 
@@ -136,6 +167,29 @@ namespace LastSignal.Editor
                 tier.intValue = 0; // Low (256px) -> keeps total atlas well under 64 slots
                 uldSo.ApplyModifiedPropertiesWithoutUndo();
             }
+
+            flashlightGo.SetActive(false);
+
+            // Mount Weapon_SurvivalKnife in RightHand
+            Transform rightHand = FindChildRecursive(model.transform, "mixamorig:RightHand")?.transform ?? model.transform;
+            GameObject knifeMount = new GameObject("RightHand_KnifeMount");
+            knifeMount.transform.SetParent(rightHand, false);
+            knifeMount.transform.localPosition = new Vector3(-0.01f, 0.045f, 0.01f);
+            knifeMount.transform.localRotation = Quaternion.Euler(0f, 90f, 90f);
+            knifeMount.transform.localScale = Vector3.one / Mathf.Max(0.01f, normalizedScale);
+
+            GameObject knifeFbx = AssetDatabase.LoadAssetAtPath<GameObject>(KnifeFbxPath);
+            GameObject knifeGo = knifeFbx != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(knifeFbx, knifeMount.transform)
+                : GameObject.CreatePrimitive(PrimitiveType.Cube);
+            knifeGo.name = "Weapon_SurvivalKnife";
+            knifeGo.transform.localPosition = Vector3.zero;
+            knifeGo.transform.localRotation = Quaternion.identity;
+            foreach (Collider col in knifeGo.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+            knifeGo.SetActive(false);
+
+            ChrisHandIKAndProps handProps = model.AddComponent<ChrisHandIKAndProps>();
+            handProps.WireReferences(ctrl, inv, null, flashlightGo, lensRenderer, torch, knifeGo);
 
             ctrl.WireReferences(anim, null, interactor, torch);
 
@@ -167,8 +221,13 @@ namespace LastSignal.Editor
             survival = player.GetComponent<PlayerSurvivalSystem>();
             interactor = player.GetComponent<PlayerInteractor>();
             Animator anim = player.GetComponentInChildren<Animator>(true);
-            Light torch = player.transform.Find("Torch_Light")?.GetComponent<Light>();
+            Light torch = FindChildRecursive(player.transform, "Torch_Light")?.GetComponent<Light>();
             Transform camTarget = player.transform.Find("CameraTarget");
+            PlayerInventory inv = player.GetComponent<PlayerInventory>();
+            ChrisHandIKAndProps handProps = player.GetComponentInChildren<ChrisHandIKAndProps>(true);
+            GameObject flashGo = FindChildRecursive(player.transform, "Tool_Flashlight");
+            Renderer lensRend = FindChildRecursive(player.transform, "Flashlight_Lens")?.GetComponent<Renderer>();
+            GameObject knifeGo = FindChildRecursive(player.transform, "Weapon_SurvivalKnife");
 
             Camera mainCam = Camera.main;
             if (mainCam == null) mainCam = Object.FindAnyObjectByType<Camera>();
@@ -187,6 +246,10 @@ namespace LastSignal.Editor
             if (camRig == null) camRig = mainCam.gameObject.AddComponent<ThirdPersonCameraRig>();
             camRig.AssignTarget(camTarget, player.transform);
 
+            if (handProps != null)
+            {
+                handProps.WireReferences(ctrl, inv, camRig, flashGo, lensRend, torch, knifeGo);
+            }
             ctrl.WireReferences(anim, camRig, interactor, torch);
             EditorUtility.SetDirty(player);
             EditorUtility.SetDirty(camRig);
@@ -504,9 +567,27 @@ namespace LastSignal.Editor
             Text radTxt = CreateText("Text", radPanel.transform, uiFont, "RADIATION DETECTED \u2014 HAZMAT REQUIRED", 15, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.78f, 1.0f, 0.48f, 1f));
             StretchFull(radTxt.rectTransform);
 
-            // D. Minimal Crosshair Dot, Center-Bottom [E] Prompt & Status Toast
+            // D. Minimal Crosshair Dot, Hitmarker Group, Center-Bottom [E] Prompt & Status Toast
             GameObject dot = CreatePanel("Crosshair_Dot", canvasGo.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(4f, 4f), new Color(1f, 1f, 1f, 0.65f), whiteSprite);
             dot.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
+
+            GameObject hitGroup = new GameObject("Hitmarker_Group");
+            hitGroup.transform.SetParent(canvasGo.transform, false);
+            RectTransform hmRt = hitGroup.AddComponent<RectTransform>();
+            hmRt.anchorMin = new Vector2(0.5f, 0.5f); hmRt.anchorMax = new Vector2(0.5f, 0.5f);
+            hmRt.pivot = new Vector2(0.5f, 0.5f); hmRt.sizeDelta = new Vector2(36f, 36f);
+            CanvasGroup hmCg = hitGroup.AddComponent<CanvasGroup>();
+            hmCg.alpha = 0f;
+            for (int ti = 0; ti < 4; ti++)
+            {
+                float ang = 45f + ti * 90f;
+                GameObject tick = CreatePanel($"Tick_{ti}", hitGroup.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    Quaternion.Euler(0f, 0f, ang) * new Vector3(10f, 0f, 0f), new Vector2(9f, 2.5f), new Color(1f, 0.85f, 0.30f, 0.92f), whiteSprite);
+                RectTransform tRt = tick.GetComponent<RectTransform>();
+                tRt.pivot = new Vector2(0.5f, 0.5f);
+                tRt.localRotation = Quaternion.Euler(0f, 0f, ang);
+                tick.GetComponent<Image>().raycastTarget = false;
+            }
 
             GameObject promptGo = CreatePanel("Interact_Prompt", canvasGo.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 128f), new Vector2(360f, 40f), new Color(0.06f, 0.07f, 0.09f, 0.86f), whiteSprite);
             promptGo.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
@@ -570,6 +651,7 @@ namespace LastSignal.Editor
             hudSo.FindProperty("interactPromptText").objectReferenceValue = promptTxt;
             hudSo.FindProperty("toastGroup").objectReferenceValue = toastCg;
             hudSo.FindProperty("toastText").objectReferenceValue = toastTxt;
+            hudSo.FindProperty("hitmarkerGroup").objectReferenceValue = hmCg;
             hudSo.FindProperty("radiationAlertGroup").objectReferenceValue = radCg;
             hudSo.FindProperty("radiationAlertText").objectReferenceValue = radTxt;
             hudSo.FindProperty("pauseOverlay").objectReferenceValue = pauseGo;

@@ -15,11 +15,11 @@ namespace LastSignal.Player
         [SerializeField] private float hunger = 100f;
 
         [Header("Hunger & Health Rates (per second)")]
-        [SerializeField] private float idleHungerDrain = 0.05f;
-        [SerializeField] private float walkHungerDrain = 0.35f;
-        [SerializeField] private float sprintHungerDrain = 0.95f;
-        [SerializeField] private float starvationHealthDrain = 2.5f;
-        [SerializeField] private float fullHungerRegen = 1.5f;
+        [SerializeField] private float idleHungerDrain = 0.02f;
+        [SerializeField] private float walkHungerDrain = 0.08f;
+        [SerializeField] private float sprintHungerDrain = 0.24f;
+        [SerializeField] private float starvationHealthDrain = 1.5f;
+        [SerializeField] private float fullHungerRegen = 1.8f;
         [SerializeField] private float radiationHealthDrain = 8.0f;
 
         [Header("Protection Equipment")]
@@ -34,7 +34,19 @@ namespace LastSignal.Player
         public float MaxHealth => maxHealth;
         public float Hunger => hunger;
         public float MaxHunger => maxHunger;
+        public float IdleHungerDrain => idleHungerDrain;
+        public float WalkHungerDrain => walkHungerDrain;
+        public float SprintHungerDrain => sprintHungerDrain;
         public bool HasHazmatSuit => hasHazmatSuit;
+
+        public void ApplyBalancedRates()
+        {
+            idleHungerDrain = 0.02f;
+            walkHungerDrain = 0.08f;
+            sprintHungerDrain = 0.24f;
+            starvationHealthDrain = 1.5f;
+            fullHungerRegen = 1.8f;
+        }
         public bool HasGasMask => hasGasMask;
         public bool HasFullRadiationProtection => hasHazmatSuit && hasGasMask;
         public bool IsDead => health <= 0f;
@@ -76,7 +88,7 @@ namespace LastSignal.Player
             {
                 health = Mathf.Max(0f, health - starvationHealthDrain * dt);
             }
-            else if (hunger >= 85f && health < maxHealth)
+            else if (hunger >= 80f && health < maxHealth)
             {
                 health = Mathf.Min(maxHealth, health + fullHungerRegen * dt);
             }

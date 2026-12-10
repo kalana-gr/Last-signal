@@ -56,6 +56,7 @@ namespace LastSignal.UI
         [SerializeField] private Text toastText;
         [SerializeField] private CanvasGroup subtitleGroup;
         [SerializeField] private Text subtitleText;
+        [SerializeField] private CanvasGroup hitmarkerGroup;
 
         [Header("Radiation Alert")]
         [SerializeField] private CanvasGroup radiationAlertGroup;
@@ -90,6 +91,7 @@ namespace LastSignal.UI
         private float _toastTimer;
         private float _toastDuration = 3.5f;
         private float _subtitleTimer;
+        private float _hitmarkerTimer;
         private float _lastCompassDeg = -999f;
 
         private static readonly string[] Cardinals = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
@@ -178,6 +180,7 @@ namespace LastSignal.UI
             if (discoveryBannerGroup != null) discoveryBannerGroup.alpha = 0f;
             if (toastGroup != null) toastGroup.alpha = 0f;
             if (subtitleGroup != null) subtitleGroup.alpha = 0f;
+            if (hitmarkerGroup != null) hitmarkerGroup.alpha = 0f;
             if (interactPromptGroup != null) interactPromptGroup.SetActive(false);
         }
 
@@ -204,6 +207,7 @@ namespace LastSignal.UI
             UpdateDiscoveryBanner();
             UpdateToast();
             UpdateSubtitle();
+            UpdateHitmarker();
             UpdateRadiationPulse();
         }
 
@@ -304,6 +308,17 @@ namespace LastSignal.UI
             subtitleGroup.alpha = 1f;
         }
 
+        public void FlashHitmarker(bool isKill = false)
+        {
+            if (hitmarkerGroup == null) return;
+            _hitmarkerTimer = isKill ? 0.28f : 0.18f;
+            hitmarkerGroup.alpha = 1f;
+            foreach (Image img in hitmarkerGroup.GetComponentsInChildren<Image>(true))
+            {
+                img.color = isKill ? new Color(1.0f, 0.28f, 0.22f, 0.95f) : new Color(1.0f, 0.85f, 0.30f, 0.90f);
+            }
+        }
+
         public void ShowEndingScreen(float elapsedSeconds, int discoveredCount, int totalZones)
         {
             if (IsKeypadOpen) keypadUI.Close();
@@ -371,7 +386,7 @@ namespace LastSignal.UI
 
             if (quickFoodText != null)
             {
-                int food = playerInventory.GetCount(ItemId.CannedFood);
+                int food = playerInventory.GetTotalFoodCount();
                 quickFoodText.text = $"[Q] FOOD x{food}";
                 quickFoodText.color = food > 0 ? new Color(0.95f, 0.76f, 0.34f, 1f) : new Color(0.48f, 0.52f, 0.56f, 1f);
             }
@@ -380,7 +395,7 @@ namespace LastSignal.UI
             {
                 int circ = playerInventory.GetCount(ItemId.CircuitComponent);
                 int batt = playerInventory.GetCount(ItemId.IndustrialBattery);
-                quickKeysHintText.text = $"[TAB] BAG   [M] MAP   |   PARTS: {circ}C / {batt}B";
+                quickKeysHintText.text = $"[G] STONE  [TAB] BAG  [M] MAP | {circ}C/{batt}B";
             }
         }
 
@@ -513,6 +528,13 @@ namespace LastSignal.UI
             if (subtitleGroup == null || _subtitleTimer <= 0f) return;
             _subtitleTimer -= Time.unscaledDeltaTime;
             subtitleGroup.alpha = Mathf.Clamp01(_subtitleTimer / 0.65f);
+        }
+
+        private void UpdateHitmarker()
+        {
+            if (hitmarkerGroup == null || _hitmarkerTimer <= 0f) return;
+            _hitmarkerTimer -= Time.unscaledDeltaTime;
+            hitmarkerGroup.alpha = Mathf.Clamp01(_hitmarkerTimer / 0.16f);
         }
 
         private void UpdateRadiationPulse()

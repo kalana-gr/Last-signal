@@ -27,9 +27,13 @@ namespace LastSignal.UI
         [SerializeField] private Image repairCircuitsFill;
         [SerializeField] private Image repairBatteriesFill;
         [SerializeField] private Text foodCountText;
+        [SerializeField] private Text coconutCountText;
+        [SerializeField] private Text meatCountText;
         [SerializeField] private Text pistolAmmoText;
         [SerializeField] private Text rifleAmmoText;
         [SerializeField] private Button eatFoodButton;
+        [SerializeField] private Button eatCoconutButton;
+        [SerializeField] private Button eatMeatButton;
 
         [Header("Lore Journal")]
         [SerializeField] private Transform noteListContainer;
@@ -49,7 +53,9 @@ namespace LastSignal.UI
             if (equipKnifeButton != null) equipKnifeButton.onClick.AddListener(() => playerInventory?.SelectWeapon(WeaponSlot.Knife));
             if (equipPistolButton != null) equipPistolButton.onClick.AddListener(() => playerInventory?.SelectWeapon(WeaponSlot.Pistol));
             if (equipRifleButton != null) equipRifleButton.onClick.AddListener(() => playerInventory?.SelectWeapon(WeaponSlot.Rifle));
-            if (eatFoodButton != null) eatFoodButton.onClick.AddListener(() => playerInventory?.TryEatCannedFood());
+            if (eatFoodButton != null) eatFoodButton.onClick.AddListener(() => playerInventory?.TryEatSpecificFood(ItemId.CannedFood));
+            if (eatCoconutButton != null) eatCoconutButton.onClick.AddListener(() => playerInventory?.TryEatSpecificFood(ItemId.Coconut));
+            if (eatMeatButton != null) eatMeatButton.onClick.AddListener(() => playerInventory?.TryEatSpecificFood(ItemId.WildMeat));
             if (closeButton != null) closeButton.onClick.AddListener(Close);
 
             if (rootPanel != null) rootPanel.SetActive(false);
@@ -161,17 +167,20 @@ namespace LastSignal.UI
             if (repairBatteriesFill != null) repairBatteriesFill.fillAmount = Mathf.Clamp01(batteries / 4f);
 
             int food = playerInventory.GetCount(ItemId.CannedFood);
+            int coco = playerInventory.GetCount(ItemId.Coconut);
+            int meat = playerInventory.GetCount(ItemId.WildMeat);
             int pAmmo = playerInventory.GetCount(ItemId.PistolAmmo);
             int rAmmo = playerInventory.GetCount(ItemId.RifleAmmo);
-            if (foodCountText != null) foodCountText.text = $"Canned Food: {food}";
+            if (foodCountText != null) foodCountText.text = $"Canned Rations: {food}";
+            if (coconutCountText != null) coconutCountText.text = $"Fresh Coconuts: {coco}";
+            if (meatCountText != null) meatCountText.text = $"Wild Game Meat: {meat}";
             if (pistolAmmoText != null) pistolAmmoText.text = $"9mm Ammo:    {pAmmo}";
             if (rifleAmmoText != null) rifleAmmoText.text = $".308 Ammo:   {rAmmo}";
 
-            if (eatFoodButton != null)
-            {
-                bool canEat = food > 0 && survivalSystem != null && survivalSystem.Hunger < survivalSystem.MaxHunger - 0.5f;
-                eatFoodButton.interactable = canEat;
-            }
+            bool hungry = survivalSystem != null && survivalSystem.Hunger < survivalSystem.MaxHunger - 0.5f;
+            if (eatFoodButton != null) eatFoodButton.interactable = food > 0 && hungry;
+            if (eatCoconutButton != null) eatCoconutButton.interactable = coco > 0 && hungry;
+            if (eatMeatButton != null) eatMeatButton.interactable = meat > 0 && hungry;
         }
 
         private void UpdateWeaponBtn(Button btn, ItemId required, bool equipped, string label)
