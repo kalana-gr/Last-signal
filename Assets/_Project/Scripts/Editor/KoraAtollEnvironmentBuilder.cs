@@ -680,17 +680,30 @@ namespace LastSignal.Editor
             // Landmarks & Clearings
             if (DistSq(x, z, 600f, 170f) < 28f * 28f) return true;   // Landing
             if (DistSq(x, z, 600f, 440f) < 22f * 22f) return true;   // Overlook
-            if (DistSq(x, z, 260f, 580f) < 52f * 52f) return true;   // Crashed Plane
+            if (DistSq(x, z, 260f, 580f) < 46f * 46f) return true;   // Crashed Plane 45m scar clearing
+            if (IsNearSegment2D(x, z, 338f, 548f, 260f, 580f, 13f)) return true; // 85m Crash Skid Scar
             if (DistSq(x, z, 950f, 840f) < 24f * 24f) return true;   // Cave 1 Mouth
-            if (x >= 926f && x <= 958f && z >= 834f && z <= 874f) return true; // Cave 1 Interior
+            if (x >= 920f && x <= 958f && z >= 834f && z <= 878f) return true; // Cave 1 Interior
             if (DistSq(x, z, 830f, 970f) < 24f * 24f) return true;   // Cave 2 Mouth
-            if (x >= 826f && x <= 862f && z >= 944f && z <= 976f) return true; // Cave 2 Interior
+            if (x >= 815f && x <= 855f && z >= 930f && z <= 976f) return true; // Cave 2 Interior
             if (DistSq(x, z, 650f, 1055f) < 58f * 58f) return true;  // Ship Cove + ship hull
             if (DistSq(x, z, 650f, 1018f) < 22f * 22f) return true;  // Ship Cove ramp shoreline approach
             if (DistSq(x, z, 410f, 320f) < 18f * 18f) return true;   // Scout Camp
             if (DistSq(x, z, 770f, 480f) < 20f * 20f) return true;   // Supply Truck
 
             return false;
+        }
+
+        private static bool IsNearSegment2D(float x, float z, float ax, float az, float bx, float bz, float halfWidth)
+        {
+            float dx = bx - ax;
+            float dz = bz - az;
+            float len2 = dx * dx + dz * dz;
+            if (len2 < 1e-4f) return false;
+            float t = Mathf.Clamp01(((x - ax) * dx + (z - az) * dz) / len2);
+            float px = ax + t * dx;
+            float pz = az + t * dz;
+            return DistSq(x, z, px, pz) <= halfWidth * halfWidth;
         }
 
         private static bool BlocksOverlookSightlines(float x, float topY, float z)

@@ -16,6 +16,13 @@ namespace LastSignal.World
 
         private Light _light;
 
+        public void Configure(float minInt, float maxInt, float cycle)
+        {
+            minIntensity = minInt;
+            maxIntensity = maxInt;
+            cycleDuration = Mathf.Max(0.25f, cycle);
+        }
+
         private void Awake()
         {
             _light = GetComponent<Light>();

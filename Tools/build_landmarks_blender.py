@@ -40,6 +40,9 @@ MAT_DEFS = {
     "Mat_Glass_Shattered": (0.52, 0.72, 0.76, 0.45),
     "Mat_Ship_SSHorizonName": (0.15, 0.20, 0.24, 1.0),
     "Mat_LifeRing_Orange": (0.86, 0.34, 0.12, 1.0),
+    "Mat_Plane_Livery": (0.82, 0.83, 0.80, 1.0),
+    "Mat_Emissive_Cockpit": (1.0, 0.30, 0.10, 1.0),
+    "Mat_Rubber_Dark": (0.09, 0.09, 0.10, 1.0),
 }
 
 
@@ -330,65 +333,434 @@ def build_parachute_landing(mats):
 
 
 # ==============================================================================
-# 2. CRASHED PLANE AEGIS-4 (WALKABLE 22m TWIN-ENGINE WRECK)
+# 2. CRASHED PLANE AEGIS-4 (HIGH-DETAIL WALKABLE 30m TWIN-TURBOPROP WRECK)
 # ==============================================================================
+def _plane_add_fuselage_shell(col, mats):
+    """Build smooth double-walled cylindrical cabin hull (X in [-10.0, 8.2]) with Port Breach & window openings."""
+    ry_in, rz_in = 1.90, 1.75
+    ry_out, rz_out = 2.12, 1.98
+    z_axis = 1.50
+    nx, nt = 36, 44
+
+    # Full 360 outer skin, inner cabin wall covers upper horseshoe above deck (theta -0.24pi .. 1.24pi)
+    t_vals = [(-0.26 + (1.52 * i) / (nt - 1)) * math.pi for i in range(nt)]
+    x_vals = [-10.0 + (18.2 * i) / (nx - 1) for i in range(nx)]
+
+    v_in_pts = []
+    v_out_pts = []
+    for x in x_vals:
+        ri, ro = [], []
+        for th in t_vals:
+            ct, st = math.cos(th), math.sin(th)
+            # Subtle riveted buckling noise along hull skin
+            buckle = 0.018 * math.sin(x * 1.9 + th * 3.0)
+            p_in = Vector((x, (ry_in + buckle) * ct, max(0.32, z_axis + (rz_in + buckle) * st)))
+            p_out = Vector((x, (ry_out + buckle) * ct, z_axis + (rz_out + buckle) * st))
+            ri.append(p_in)
+            ro.append(p_out)
+        v_in_pts.append(ri)
+        v_out_pts.append(ro)
+
+    kept = [[True] * (nt - 1) for _ in range(nx - 1)]
+    for ix in range(nx - 1):
+        for it in range(nt - 1):
+            c = (v_in_pts[ix][it] + v_in_pts[ix + 1][it] + v_in_pts[ix + 1][it + 1] + v_in_pts[ix][it + 1]) * 0.25
+            # Wide torn Port Side Breach (Y < -0.5, X in [-6.1, -2.1], Z in [0.40, 3.12])
+            if c.y < -0.45 and (-6.15 < c.x < -2.05) and (0.40 < c.z < 3.12):
+                kept[ix][it] = False
+
+    bm = bmesh.new()
+    vi = [[bm.verts.new(v_in_pts[ix][it]) for it in range(nt)] for ix in range(nx)]
+    vo = [[bm.verts.new(v_out_pts[ix][it]) for it in range(nt)] for ix in range(nx)]
+    in_faces, out_faces = [], []
+
+    for ix in range(nx - 1):
+        for it in range(nt - 1):
+            if not kept[ix][it]:
+                continue
+            f_in = bm.faces.new((vi[ix][it], vi[ix][it + 1], vi[ix + 1][it + 1], vi[ix + 1][it]))
+            f_out = bm.faces.new((vo[ix][it], vo[ix + 1][it], vo[ix + 1][it + 1], vo[ix][it + 1]))
+            f_in.material_index = 1  # Mat_Aircraft_Interior
+            f_out.material_index = 0  # Mat_Aircraft_Aluminum
+            in_faces.append(f_in)
+            out_faces.append(f_out)
+
+            # Stitch breach, aft cut rim, and lower sills watertightly
+            if ix == 0 or not kept[ix - 1][it]:
+                f = bm.faces.new((vi[ix][it], vo[ix][it], vo[ix][it + 1], vi[ix][it + 1]))
+                f.material_index = 2  # Mat_Metal_Scorched
+            if ix == nx - 2 or not kept[ix + 1][it]:
+                f = bm.faces.new((vi[ix + 1][it], vi[ix + 1][it + 1], vo[ix + 1][it + 1], vo[ix + 1][it]))
+                f.material_index = 2
+            if it == 0 or not kept[ix][it - 1]:
+                f = bm.faces.new((vi[ix][it], vi[ix + 1][it], vo[ix + 1][it], vo[ix][it]))
+                f.material_index = 2
+            if it == nt - 2 or not kept[ix][it + 1]:
+                f = bm.faces.new((vi[ix][it + 1], vo[ix][it + 1], vo[ix + 1][it + 1], vi[ix + 1][it + 1]))
+                f.material_index = 2
+
+    # Curved belly underside closing below the horseshoe edges (X in [-10.0, 8.2])
+    nb = 12
+    vb = []
+    for ix in range(nx):
+        x = x_vals[ix]
+        row_b = []
+        for ib in range(nb):
+            th = (1.26 + (0.48 * ib) / (nb - 1)) * math.pi  # wraps smoothly under belly
+            p = Vector((x, ry_out * math.cos(th), max(0.02, z_axis + rz_out * math.sin(th) * 0.85)))
+            row_b.append(bm.verts.new(p))
+        vb.append(row_b)
+    for ix in range(nx - 1):
+        for ib in range(nb - 1):
+            fb = bm.faces.new((vb[ix][ib], vb[ix + 1][ib], vb[ix + 1][ib + 1], vb[ix][ib + 1]))
+            fb.material_index = 2
+            out_faces.append(fb)
+
+    _orient_shell_normals(in_faces, out_faces, lambda p: Vector((p.x, 0.0, z_axis)))
+    for f in bm.faces:
+        f.smooth = True
+    apply_box_uv(bm, scale=0.32)
+
+    mesh = bpy.data.meshes.new("Hull_Plane_MainCabin")
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new("Hull_Plane_MainCabin", mesh)
+    obj.data.materials.append(mats["Mat_Aircraft_Aluminum"])
+    obj.data.materials.append(mats["Mat_Aircraft_Interior"])
+    obj.data.materials.append(mats["Mat_Metal_Scorched"])
+    link_obj(obj, col)
+
+    # Curved flush Livery Decal Panels along fwd Starboard & Port flanks (X in [0.2, 7.6])
+    for side_name, is_stbd in (("Plane_Livery_Stbd", True), ("Plane_Livery_Port", False)):
+        bm_l = bmesh.new()
+        uv_l = bm_l.loops.layers.uv.verify()
+        nx_l, nt_l = 12, 8
+        pts_l = []
+        for ix in range(nx_l):
+            x = 0.2 + (7.4 * ix) / (nx_l - 1)
+            row_l = []
+            for it in range(nt_l):
+                v_t = it / (nt_l - 1)
+                th = (-0.08 + 0.34 * v_t) * math.pi if is_stbd else (1.08 - 0.34 * v_t) * math.pi
+                p = Vector((x, (ry_out + 0.022) * math.cos(th), z_axis + (rz_out + 0.022) * math.sin(th)))
+                row_l.append(bm_l.verts.new(p))
+            pts_l.append(row_l)
+        for ix in range(nx_l - 1):
+            for it in range(nt_l - 1):
+                f = bm_l.faces.new((pts_l[ix][it], pts_l[ix + 1][it], pts_l[ix + 1][it + 1], pts_l[ix][it + 1]))
+                f.normal_update()
+                if f.normal.y * (1.0 if is_stbd else -1.0) < 0.0:
+                    f.normal_flip()
+                f.smooth = True
+                for lp in f.loops:
+                    co = lp.vert.co
+                    u = (7.6 - co.x) / 7.4 if is_stbd else (co.x - 0.2) / 7.4
+                    ang = math.atan2((co.z - z_axis) / rz_out, co.y / ry_out)
+                    if not is_stbd and ang < 0:
+                        ang += 2.0 * math.pi
+                    v_coord = ((ang - (-0.08 * math.pi)) / (0.34 * math.pi)) if is_stbd else ((1.08 * math.pi - ang) / (0.34 * math.pi))
+                    lp[uv_l].uv = (u, max(0.0, min(1.0, v_coord)))
+        m_l = bpy.data.meshes.new(side_name)
+        bm_l.to_mesh(m_l)
+        bm_l.free()
+        o_l = bpy.data.objects.new(side_name, m_l)
+        o_l.data.materials.append(mats["Mat_Plane_Livery"])
+        link_obj(o_l, col)
+
+
+def _plane_add_cockpit_nose(col, mats):
+    """Build smooth tapered nose & cockpit shell (X in [8.2, 14.8]) with open cracked windshield bay."""
+    ry_in0, rz_in0 = 1.90, 1.75
+    ry_out0, rz_out0 = 2.12, 1.98
+    z_axis0 = 1.50
+    nx, nt = 16, 36
+    t_vals = [(-0.24 + (1.48 * i) / (nt - 1)) * math.pi for i in range(nt)]
+
+    def nose_profile(t_x: float):
+        # 0 at X=8.2 -> 1 at X=14.8 radome tip
+        scale_r = math.sqrt(max(0.04, 1.0 - 0.94 * (t_x ** 1.65)))
+        z_drop = -0.35 * (t_x ** 1.4)
+        return ry_in0 * scale_r, rz_in0 * scale_r, ry_out0 * scale_r, rz_out0 * scale_r, z_axis0 + z_drop
+
+    v_in_pts, v_out_pts = [], []
+    for ix in range(nx):
+        t_x = ix / (nx - 1)
+        x = 8.2 + t_x * 6.5
+        ryi, rzi, ryo, rzo, zc = nose_profile(t_x)
+        ri, ro = [], []
+        for th in t_vals:
+            ct, st = math.cos(th), math.sin(th)
+            ri.append(Vector((x, ryi * ct, max(0.32, zc + rzi * st))))
+            ro.append(Vector((x, ryo * ct, max(0.04, zc + rzo * st))))
+        v_in_pts.append(ri)
+        v_out_pts.append(ro)
+
+    bm = bmesh.new()
+    vi = [[bm.verts.new(v_in_pts[ix][it]) for it in range(nt)] for ix in range(nx)]
+    vo = [[bm.verts.new(v_out_pts[ix][it]) for it in range(nt)] for ix in range(nx)]
+    in_f, out_f = [], []
+    for ix in range(nx - 1):
+        for it in range(nt - 1):
+            c = (v_in_pts[ix][it] + v_in_pts[ix + 1][it] + v_in_pts[ix + 1][it + 1] + v_in_pts[ix][it + 1]) * 0.25
+            # Leave cockpit windshield cutout open around X in [10.8, 12.8], Z > 1.68
+            if 10.75 < c.x < 12.85 and c.z > 1.68 and abs(c.y) < 1.38:
+                continue
+            fi = bm.faces.new((vi[ix][it], vi[ix][it + 1], vi[ix + 1][it + 1], vi[ix + 1][it]))
+            fo = bm.faces.new((vo[ix][it], vo[ix + 1][it], vo[ix + 1][it + 1], vo[ix][it + 1]))
+            fi.material_index = 1
+            fo.material_index = 0
+            in_f.append(fi)
+            out_f.append(fo)
+
+    # Nose tip cap
+    nose_tip = bm.verts.new(Vector((14.95, 0.0, 1.12)))
+    for it in range(nt - 1):
+        fc = bm.faces.new((vo[-1][it], nose_tip, vo[-1][it + 1]))
+        fc.material_index = 2
+        out_f.append(fc)
+
+    _orient_shell_normals(in_f, out_f, lambda p: Vector((min(p.x, 14.5), 0.0, 1.40)))
+    for f in bm.faces:
+        f.smooth = True
+    apply_box_uv(bm, scale=0.35)
+
+    m = bpy.data.meshes.new("Hull_Plane_CockpitNose")
+    bm.to_mesh(m)
+    bm.free()
+    o = bpy.data.objects.new("Hull_Plane_CockpitNose", m)
+    o.data.materials.append(mats["Mat_Aircraft_Aluminum"])
+    o.data.materials.append(mats["Mat_Aircraft_Interior"])
+    o.data.materials.append(mats["Mat_Metal_Scorched"])
+    link_obj(o, col)
+
+    # Cracked 4-Pane Windshield Frames + Shattered Glass Panes
+    for pi, (y0, y1, yaw_z) in enumerate((
+        (-1.25, -0.45, -16.0), (-0.42, -0.04, -5.0), (0.04, 0.42, 5.0), (0.45, 1.25, 16.0),
+    )):
+        create_box(f"Glass_Plane_Windshield_{pi}", col, mats, "Mat_Glass_Shattered", 11.45, 12.15, y0, y1, 1.72, 2.52, bevel_w=0.008, rot_euler=(0.0, math.radians(-26.0), math.radians(yaw_z)))
+    for my in (-1.28, -0.44, 0.0, 0.44, 1.28):
+        create_strut(f"Trim_WindshieldMullion_{my:.1f}", col, mats, "Mat_Metal_Scorched", (12.45, my * 0.85, 1.68), (11.15, my * 0.95, 2.68), 0.06)
+
+
+def _plane_add_wing_airfoil(name: str, col, mats, mat_name: str, x_root: float, chord_root: float, y_start: float, y_end: float, chord_tip: float, sweep_x: float, z_root: float, z_tip: float, parent=None):
+    """Build smooth swept airfoil wing section with realistic NACA-style thickness."""
+    ny, nu = 10, 20
+    bm = bmesh.new()
+    rings = []
+    for iy in range(ny):
+        t = iy / (ny - 1)
+        y = y_start + (y_end - y_start) * t
+        xc = x_root - sweep_x * t
+        zc = z_root + (z_tip - z_root) * t
+        ch = chord_root + (chord_tip - chord_root) * t
+        thk = 0.24 * (1.0 - 0.55 * t)
+        row = []
+        for iu in range(nu):
+            a = (2.0 * math.pi * iu) / nu
+            ca, sa = math.cos(a), math.sin(a)
+            # Rounded leading edge (+X) tapering toward trailing edge (-X)
+            x_loc = ch * 0.5 * ca
+            camber = 0.04 * (1.0 - ca * ca)
+            z_loc = (thk * 0.5 * sa * (0.65 + 0.35 * ca) + camber)
+            row.append(bm.verts.new((xc + x_loc, y, zc + z_loc)))
+        rings.append(row)
+    for iy in range(ny - 1):
+        for iu in range(nu):
+            inext = (iu + 1) % nu
+            bm.faces.new((rings[iy][iu], rings[iy + 1][iu], rings[iy + 1][inext], rings[iy][inext]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    for f in bm.faces:
+        f.smooth = True
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    apply_box_uv(bm, scale=0.28)
+    m = bpy.data.meshes.new(name)
+    bm.to_mesh(m)
+    bm.free()
+    o = bpy.data.objects.new(name, m)
+    o.data.materials.append(mats[mat_name])
+    link_obj(o, col, parent)
+    return o
+
+
+def _plane_add_turboprop(name: str, col, mats, center: tuple[float, float, float], yaw_deg: float, pitch_deg: float, is_scorched: bool, parent=None):
+    """Build detailed turboprop nacelle, cowling, exhaust, spinner hub, and 4 bent blades."""
+    eng_root = create_empty(name, col, center, rot_euler=(0.0, math.radians(pitch_deg), math.radians(yaw_deg)), parent=parent)
+    mat_body = "Mat_Metal_Scorched" if is_scorched else "Mat_Aircraft_Aluminum"
+    create_cylinder(f"{name}_Nacelle", col, mats, mat_body, (0.0, 0.0, 0.0), 0.52, 0.64, 3.6, segments=18, bevel_w=0.03, rot_euler=(0.0, math.radians(90.0), 0.0), parent=eng_root)
+    create_cylinder(f"{name}_CowlLip", col, mats, "Mat_Steel_Dark" if "Mat_Steel_Dark" in mats else "Mat_Metal_Scorched", (1.85, 0.0, 0.0), 0.65, 0.56, 0.45, segments=18, bevel_w=0.02, rot_euler=(0.0, math.radians(90.0), 0.0), parent=eng_root)
+    create_cylinder(f"{name}_Exhaust", col, mats, "Mat_Metal_Scorched", (-1.85, 0.25, -0.15), 0.22, 0.16, 0.75, segments=12, bevel_w=0.01, rot_euler=(0.0, math.radians(102.0), math.radians(14.0)), parent=eng_root)
+    create_cylinder(f"{name}_Spinner", col, mats, "Mat_Metal_Scorched", (2.25, 0.0, 0.0), 0.42, 0.06, 0.68, segments=14, bevel_w=0.01, rot_euler=(0.0, math.radians(90.0), 0.0), parent=eng_root)
+    for bi in range(4):
+        b_ang = bi * 90.0 + 22.0
+        bend = 28.0 if bi in (1, 2) else 8.0
+        create_box(f"{name}_Blade_{bi}", col, mats, "Mat_Metal_Scorched", 2.02, 2.12, -0.11, 0.11, 0.08, 1.35, bevel_w=0.01, pivot=(2.07, 0.0, 0.0), rot_euler=(math.radians(b_ang), math.radians(bend), 0.0), parent=eng_root)
+    return eng_root
+
+
+def _plane_add_rib_ring(name: str, col, mats, x_pos: float, skip_port_breach: bool):
+    """Build beveled curved interior fuselage structural rib."""
+    ry_rib, rz_rib, z_axis = 1.80, 1.66, 1.50
+    nt = 28
+    bm = bmesh.new()
+    rings = []
+    for side_x in (x_pos - 0.045, x_pos + 0.045):
+        row = []
+        for it in range(nt):
+            th = (-0.22 + (1.44 * it) / (nt - 1)) * math.pi
+            ct, st = math.cos(th), math.sin(th)
+            if skip_port_breach and ct < -0.25 and st < 0.85:
+                continue
+            p_o = Vector((side_x, ry_rib * 1.04 * ct, max(0.40, z_axis + rz_rib * 1.04 * st)))
+            p_i = Vector((side_x, ry_rib * 0.94 * ct, max(0.40, z_axis + rz_rib * 0.94 * st)))
+            row.append((bm.verts.new(p_o), bm.verts.new(p_i)))
+        rings.append(row)
+    count = min(len(rings[0]), len(rings[1]))
+    for i in range(count - 1):
+        o00, i00 = rings[0][i]
+        o01, i01 = rings[0][i + 1]
+        o10, i10 = rings[1][i]
+        o11, i11 = rings[1][i + 1]
+        bm.faces.new((i00, i01, i11, i10))
+        bm.faces.new((o00, o10, o11, o01))
+        bm.faces.new((i00, o00, o01, i01))
+        bm.faces.new((i10, i11, o11, o10))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    apply_box_uv(bm, scale=0.5)
+    m = bpy.data.meshes.new(name)
+    bm.to_mesh(m)
+    bm.free()
+    o = bpy.data.objects.new(name, m)
+    o.data.materials.append(mats["Mat_Aircraft_Interior"])
+    link_obj(o, col)
+
+
 def build_crashed_plane(mats):
     col = make_collection("02_CrashedPlane_Aegis4")
-    z_fl = 0.35
-    z_ceil = 2.95  # 2.60m clear interior height!
+    z_fl = 0.42
 
-    # Main Cabin Floor (level & walkable: X in [-11, 11], Y in [-2.0, 2.0])
-    create_box("Floor_Plane_Cabin", col, mats, "Mat_Aircraft_Interior", -11.0, 10.8, -2.05, 2.05, 0.0, z_fl, bevel_w=0.02)
+    # 1. Walkable Deck & Smooth Entry Ramps (slope <= 11 deg)
+    create_box("Floor_Plane_Cabin", col, mats, "Mat_Aircraft_Interior", -10.0, 11.4, -1.62, 1.62, 0.0, z_fl, bevel_w=0.02)
+    create_box("Trim_Plane_AisleTread", col, mats, "Mat_Metal_Scorched", -9.8, 8.2, -0.55, 0.55, z_fl - 0.01, z_fl + 0.015, bevel_w=0.005)
+    create_box("Ramp_Plane_Rear", col, mats, "Mat_Aircraft_Aluminum", -12.6, -9.9, -1.40, 1.40, 0.14, 0.28, bevel_w=0.02, pivot=(-11.25, 0.0, 0.21), rot_euler=(0.0, math.radians(-9.0), 0.0))
+    create_box("Ramp_Plane_Breach", col, mats, "Mat_Aircraft_Aluminum", -5.8, -2.4, -3.85, -1.55, 0.14, 0.28, bevel_w=0.02, pivot=(-4.10, -2.70, 0.21), rot_euler=(math.radians(10.5), 0.0, 0.0))
 
-    # Gentle walkable rear boarding ramp (X in [-12.7, -10.8], sloping 0.0 -> 0.35m)
-    create_box("Ramp_Plane_Rear", col, mats, "Mat_Aircraft_Aluminum", -12.70, -10.80, -1.65, 1.65, 0.11, 0.23, bevel_w=0.02, pivot=(-11.75, 0.0, 0.17), rot_euler=(0.0, math.radians(-10.5), 0.0))
+    # 2. Curved Double-Walled Main Fuselage, Livery Skins & Cockpit Nose
+    _plane_add_fuselage_shell(col, mats)
+    _plane_add_cockpit_nose(col, mats)
 
-    # Port Side Breach Ramp (X in [-7.0, -3.6], Y in [-3.20, -1.90])
-    create_box("Ramp_Plane_Breach", col, mats, "Mat_Aircraft_Aluminum", -7.00, -3.60, -3.20, -1.90, 0.11, 0.23, bevel_w=0.02, pivot=(-5.3, -2.55, 0.17), rot_euler=(math.radians(15.0), 0.0, 0.0))
+    # Interior Structural Ribs (14 curved ribs framing cabin & ceiling)
+    for ri, rx in enumerate([-9.4 + i * 1.32 for i in range(14)]):
+        _plane_add_rib_ring(f"Trim_Plane_Rib_{ri:02d}", col, mats, rx, skip_port_breach=(-6.2 < rx < -2.0))
 
-    # Outer Fuselage Walls (Port Y=-2.05 has wide torn breach X in [-7.2, -3.4])
-    create_box("Wall_Plane_Port_Aft", col, mats, "Mat_Aircraft_Aluminum", -11.0, -7.2, -2.20, -1.90, z_fl, z_ceil, bevel_w=0.03)
-    create_box("Wall_Plane_Port_Fwd", col, mats, "Mat_Aircraft_Aluminum", -3.4, 10.5, -2.20, -1.90, z_fl, z_ceil, bevel_w=0.03)
-    create_box("Wall_Plane_Stbd", col, mats, "Mat_Aircraft_Aluminum", -11.0, 10.5, 1.90, 2.20, z_fl, z_ceil, bevel_w=0.03)
-    create_box("Wall_Plane_Nose", col, mats, "Mat_Metal_Scorched", 10.5, 11.2, -1.85, 1.85, 0.0, 2.25, bevel_w=0.06)
+    # Recessed Fuselage Window Frames + Shattered Glass
+    for wi, wx in enumerate((-8.4, -7.0, -0.8, 1.0, 2.8, 4.6, 6.2)):
+        create_box(f"Sill_Plane_WinStbd_{wi}", col, mats, "Mat_Metal_Scorched", wx - 0.26, wx + 0.26, 1.88, 2.14, 1.48, 2.02, bevel_w=0.015)
+        create_box(f"Glass_Plane_WinStbd_{wi}", col, mats, "Mat_Glass_Shattered", wx - 0.20, wx + 0.20, 2.02, 2.08, 1.54, 1.96, bevel_w=0.005)
+    for wi, wx in enumerate((-8.4, -7.0, 0.4, 2.2, 4.2, 6.0)):
+        create_box(f"Sill_Plane_WinPort_{wi}", col, mats, "Mat_Metal_Scorched", wx - 0.26, wx + 0.26, -2.14, -1.88, 1.48, 2.02, bevel_w=0.015)
+        create_box(f"Glass_Plane_WinPort_{wi}", col, mats, "Mat_Glass_Shattered", wx - 0.20, wx + 0.20, -2.08, -2.02, 1.54, 1.96, bevel_w=0.005)
 
-    # Cockpit Bulkhead (X = 6.5) with 2.0m wide open doorway Y in [-1.0, 1.0]
-    create_box("Wall_Plane_CockpitL", col, mats, "Mat_Aircraft_Interior", 6.38, 6.62, -1.90, -1.00, z_fl, z_ceil, bevel_w=0.02)
-    create_box("Wall_Plane_CockpitR", col, mats, "Mat_Aircraft_Interior", 6.38, 6.62, 1.00, 1.90, z_fl, z_ceil, bevel_w=0.02)
-    create_box("Lintel_Plane_Cockpit", col, mats, "Mat_Aircraft_Interior", 6.38, 6.62, -1.00, 1.00, 2.65, z_ceil, bevel_w=0.02)
+    # Overhead Luggage Bins (|Y| in [1.02, 1.58], Z in [2.32, 2.78] -> center aisle Y in [-1.02, 1.02] wide open!)
+    for bi, (bx, y0, y1, ajar) in enumerate((
+        (-7.8, 1.02, 1.58, 0), (-1.2, 1.02, 1.58, 28), (2.2, 1.02, 1.58, 0), (5.0, 1.02, 1.58, 35),
+        (-7.8, -1.58, -1.02, 22), (0.8, -1.58, -1.02, 0), (4.4, -1.58, -1.02, 30),
+    )):
+        create_box(f"Prop_OverheadBin_{bi}", col, mats, "Mat_Aircraft_Interior", bx - 1.15, bx + 1.15, y0, y1, 2.34, 2.78, bevel_w=0.02)
+        if ajar > 0:
+            dy = y0 if y0 > 0 else y1
+            rot_x = math.radians(-ajar if y0 > 0 else ajar)
+            create_box(f"Trim_OverheadDoor_{bi}", col, mats, "Mat_Aircraft_Aluminum", bx - 1.05, bx + 1.05, dy - 0.03, dy + 0.03, 2.04, 2.34, bevel_w=0.01, pivot=(bx, dy, 2.34), rot_euler=(rot_x, 0.0, 0.0))
 
-    # Roof Fuselage Panels (split open above breach X in [-7.2, -3.4])
-    create_box("Roof_Plane_Aft", col, mats, "Mat_Aircraft_Aluminum", -11.0, -7.2, -2.15, 2.15, z_ceil, z_ceil + 0.25, bevel_w=0.04)
-    create_box("Roof_Plane_Fwd", col, mats, "Mat_Aircraft_Aluminum", -3.4, 10.6, -2.15, 2.15, z_ceil, z_ceil + 0.25, bevel_w=0.04)
-    create_box("Trim_Plane_TailFin", col, mats, "Mat_Hazard_YellowBlack", -10.8, -8.5, -0.15, 0.15, z_ceil + 0.25, 6.2, bevel_w=0.04)
+    # Hanging Ceiling Cables & Emergency Strip Housings (|Y| >= 0.90, Z >= 2.25)
+    for ci, (cx, cy) in enumerate(((-8.0, 0.95), (-4.0, 1.05), (0.5, -1.02), (3.8, 0.98), (7.0, -0.95))):
+        create_strut(f"Trim_CeilingCable_{ci}", col, mats, "Mat_Metal_Scorched", (cx, cy, 2.95), (cx + 0.45, cy * 1.12, 2.28), 0.025)
+        create_box(f"Trim_EmergStrip_{ci}", col, mats, "Mat_Emissive_Cockpit", cx - 0.25, cx + 0.25, cy - 0.04, cy + 0.04, 2.28, 2.34, bevel_w=0.005)
 
-    # Shattered Cockpit Windshield & Cracked Instrument Console
-    create_box("Glass_Plane_Windshield", col, mats, "Mat_Glass_Shattered", 10.2, 10.8, -1.5, 1.5, 1.65, 2.85, bevel_w=0.01, rot_euler=(0.0, math.radians(-22.0), 0.0))
-    create_box("Prop_Plane_CockpitConsole", col, mats, "Mat_Metal_Scorched", 9.4, 10.4, -1.55, 1.55, z_fl, 1.45, bevel_w=0.03)
+    # 3. Cockpit Bulkhead (X = 8.2) & Detailed Walkable Cockpit (X in [8.2, 12.6])
+    create_box("Wall_Plane_CockpitL", col, mats, "Mat_Aircraft_Interior", 8.08, 8.32, -1.85, -0.84, z_fl, 2.95, bevel_w=0.02)
+    create_box("Wall_Plane_CockpitR", col, mats, "Mat_Aircraft_Interior", 8.08, 8.32, 0.84, 1.85, z_fl, 2.95, bevel_w=0.02)
+    create_box("Lintel_Plane_Cockpit", col, mats, "Mat_Aircraft_Interior", 8.08, 8.32, -0.86, 0.86, 2.68, 3.18, bevel_w=0.02)
 
-    # Detached Left Wing (well clear of Port breach ramp!) & Scorched Right Wing + Turbine
-    create_box("Wing_Plane_LeftDetached", col, mats, "Mat_Aircraft_Aluminum", -2.5, 2.8, -10.8, -3.5, 0.0, 0.35, bevel_w=0.04, rot_euler=(0.0, math.radians(4.0), math.radians(-18.0)))
-    create_box("Wing_Plane_Right", col, mats, "Mat_Metal_Scorched", -1.5, 3.8, 2.2, 11.2, 1.55, 1.92, bevel_w=0.04, rot_euler=(math.radians(-6.0), 0.0, math.radians(8.0)))
-    create_cylinder("Prop_Plane_TurbineR", col, mats, "Mat_Metal_Scorched", (1.6, 5.4, 1.35), 0.72, 0.65, 3.4, rot_euler=(0.0, math.radians(90.0), 0.0))
+    # Twin Pilot Seats (Y = ±0.88 -> center aisle between them clear!)
+    for pname, py in (("Seat_Plane_PilotL", -0.88), ("Seat_Plane_PilotR", 0.88)):
+        create_box(f"{pname}_Base", col, mats, "Mat_Metal_Scorched", 9.75, 10.45, py - 0.28, py + 0.28, z_fl, z_fl + 0.48, bevel_w=0.02)
+        create_box(f"{pname}_Back", col, mats, "Mat_Aircraft_Interior", 9.68, 9.86, py - 0.26, py + 0.26, z_fl + 0.48, z_fl + 1.25, bevel_w=0.02, rot_euler=(0.0, math.radians(-10.0), 0.0))
 
-    # Overturned Passenger Seats tucked along outer walls (|Y| >= 1.52 -> 2.8m aisle open!)
-    for idx, sx in enumerate((-5.2, -2.0, 0.8, 3.4)):
-        create_box(f"Seat_Plane_S_{idx}", col, mats, "Mat_Aircraft_Interior", sx - 0.35, sx + 0.35, 1.50, 1.88, z_fl, 1.25, bevel_w=0.02, rot_euler=(math.radians(15.0), 0.0, 0.0))
-    for idx, sx in enumerate((-1.8, 1.6)):
-        create_box(f"Seat_Plane_P_{idx}", col, mats, "Mat_Aircraft_Interior", sx - 0.35, sx + 0.35, -1.88, -1.50, z_fl, 1.25, bevel_w=0.02, rot_euler=(math.radians(-18.0), 0.0, 0.0))
+    # Detailed Flight Instrument Console, Glare Shield, Emissive Gauges, Pedestal & Twin Yokes
+    create_box("Prop_Plane_CockpitConsole", col, mats, "Mat_Metal_Scorched", 11.25, 12.35, -1.45, 1.45, z_fl, 1.52, bevel_w=0.03)
+    create_box("Trim_CockpitGlareShield", col, mats, "Mat_Metal_Scorched", 11.10, 12.15, -1.42, 1.42, 1.50, 1.66, bevel_w=0.02)
+    create_box("Prop_CockpitPedestal", col, mats, "Mat_Aircraft_Interior", 10.45, 11.30, -0.24, 0.24, z_fl, 1.28, bevel_w=0.02)
+    for gi, gy in enumerate((-1.05, -0.65, -0.18, 0.22, 0.68, 1.05)):
+        mat_g = "Mat_Emissive_Warning" if gi % 2 == 0 else "Mat_Emissive_Cockpit"
+        create_box(f"Trim_CockpitGauge_{gi}", col, mats, mat_g, 11.18, 11.28, gy - 0.12, gy + 0.12, 1.22, 1.44, bevel_w=0.005)
+    for yi, yy in enumerate((-0.82, 0.82)):
+        create_strut(f"Trim_YokeColumn_{yi}", col, mats, "Mat_Metal_Scorched", (10.95, yy, z_fl + 0.15), (10.82, yy, 1.15), 0.045)
+        create_box(f"Trim_YokeGrip_{yi}", col, mats, "Mat_Rubber_Dark", 10.76, 10.86, yy - 0.22, yy + 0.22, 1.12, 1.24, bevel_w=0.01)
+    create_box("Trim_CockpitOverhead", col, mats, "Mat_Metal_Scorched", 10.1, 11.4, -0.55, 0.55, 2.58, 2.86, bevel_w=0.02, rot_euler=(0.0, math.radians(-16.0), 0.0))
 
-    # Cargo Crates & Interactive Captain's Locker (mounted along Starboard wall)
-    create_box("Crate_Plane_01", col, mats, "Mat_Hazard_YellowBlack", -9.5, -8.3, 1.45, 1.88, z_fl, 1.15, bevel_w=0.02)
-    create_box("Crate_Plane_02", col, mats, "Mat_Hazard_YellowBlack", -9.6, -8.4, -1.88, -1.45, z_fl, 1.05, bevel_w=0.02)
-    create_box("Plane_CaptainLocker", col, mats, "Mat_Locker_Hazmat", 4.8, 6.1, 1.48, 1.88, z_fl, 2.25, bevel_w=0.02)
-    create_box("Plane_CaptainLocker_Door", col, mats, "Mat_Aircraft_Aluminum", 4.84, 6.06, 1.44, 1.50, z_fl + 0.05, 2.20, bevel_w=0.015, pivot=(4.84, 1.47, 1.30))
-    create_box("Plane_Locker_Keypad", col, mats, "Mat_Emissive_Warning", 4.55, 4.78, 1.46, 1.56, 1.35, 1.65, bevel_w=0.01)
+    # 4. Sculpted Cabin Seats & Research Cases Pushed Against Walls (|Y| >= 1.14m -> 2.28m center aisle!)
+    for idx, sx in enumerate((-7.6, -5.2, -2.6, 0.2, 2.6, 4.6)):
+        tilt = math.radians(14.0 if idx % 2 == 0 else 6.0)
+        create_box(f"Seat_Plane_S_{idx}_Cush", col, mats, "Mat_Aircraft_Interior", sx - 0.34, sx + 0.34, 1.16, 1.72, z_fl, z_fl + 0.44, bevel_w=0.02, rot_euler=(tilt, 0.0, 0.0))
+        create_box(f"Seat_Plane_S_{idx}_Back", col, mats, "Mat_Aircraft_Interior", sx - 0.34, sx - 0.16, 1.16, 1.72, z_fl + 0.44, z_fl + 1.18, bevel_w=0.02, rot_euler=(tilt, math.radians(-12.0), 0.0))
+    for idx, sx in enumerate((-8.0, -0.4, 2.2, 5.0)):
+        tilt = math.radians(-15.0 if idx % 2 == 0 else -7.0)
+        create_box(f"Seat_Plane_P_{idx}_Cush", col, mats, "Mat_Aircraft_Interior", sx - 0.34, sx + 0.34, -1.72, -1.16, z_fl, z_fl + 0.44, bevel_w=0.02, rot_euler=(tilt, 0.0, 0.0))
+        create_box(f"Seat_Plane_P_{idx}_Back", col, mats, "Mat_Aircraft_Interior", sx - 0.34, sx - 0.16, -1.72, -1.16, z_fl + 0.44, z_fl + 1.18, bevel_w=0.02, rot_euler=(tilt, math.radians(-12.0), 0.0))
 
-    # 4 Crew Body Marker Slots
-    create_empty("CrewBody_Slot_01", col, (-8.4, 0.0, z_fl))
-    create_empty("CrewBody_Slot_02", col, (-0.5, -0.4, z_fl))
-    create_empty("CrewBody_Slot_03", col, (8.0, 0.0, z_fl))
-    create_empty("CrewBody_Slot_04", col, (-5.4, -5.2, 0.05))
+    # Scientific Pelican Cases tucked cleanly against walls
+    create_box("Crate_Plane_Pelican01", col, mats, "Mat_Hazard_YellowBlack", -9.5, -8.5, 1.18, 1.66, z_fl, 0.92, bevel_w=0.025)
+    create_box("Crate_Plane_Pelican02", col, mats, "Mat_Hazard_YellowBlack", -9.6, -8.6, -1.66, -1.18, z_fl, 0.88, bevel_w=0.025)
+    create_box("Crate_Plane_Pelican03", col, mats, "Mat_Metal_Scorched", 3.4, 4.1, -1.65, -1.20, z_fl, 0.85, bevel_w=0.02)
+
+    # 5. Interactive Captain's Locker (Mounted inside fwd Starboard bulkhead)
+    create_box("Plane_CaptainLocker", col, mats, "Mat_Locker_Hazmat", 6.4, 7.9, 1.05, 1.54, z_fl, 2.32, bevel_w=0.02)
+    create_box("Plane_CaptainLocker_Door", col, mats, "Mat_Aircraft_Aluminum", 6.44, 7.86, 1.00, 1.06, z_fl + 0.04, 2.26, bevel_w=0.015, pivot=(6.44, 1.03, 1.37))
+    create_box("Plane_Locker_Keypad", col, mats, "Mat_Emissive_Warning", 6.12, 6.38, 1.06, 1.18, 1.40, 1.72, bevel_w=0.01)
+
+    # 6. Exterior Wings, Exposed Wing Ribs, Scorched Turboprops, Landing Gear, ELT & Sheared 9m Tail Section
+    # Starboard Swept Wing (Y in [1.9, 14.8]) with sheared outer tip ribs
+    _plane_add_wing_airfoil("Wing_Plane_Starboard", col, mats, "Mat_Aircraft_Aluminum", 2.2, 4.6, 1.9, 13.6, 2.1, 2.8, 1.45, 2.15)
+    for rbi in range(6):
+        ry = 11.4 + rbi * 0.56
+        _x = -0.35 + (1.0 - rbi / 5.0) * 0.6
+        create_box(f"Trim_StbdWingRib_{rbi}", col, mats, "Mat_Metal_Scorched", _x - 1.1, _x + 1.1, ry - 0.04, ry + 0.04, 1.85, 2.25, bevel_w=0.008, rot_euler=(0.0, math.radians(-5.0), math.radians(-12.0)))
+    create_strut("Trim_StbdSpar_Front", col, mats, "Mat_Metal_Scorched", (1.6, 11.0, 2.02), (-0.4, 14.8, 2.24), 0.11)
+    create_strut("Trim_StbdSpar_Rear", col, mats, "Mat_Metal_Scorched", (0.2, 11.0, 2.00), (-1.6, 14.6, 2.22), 0.09)
+    _plane_add_turboprop("Prop_Plane_TurbineR", col, mats, (2.0, 5.8, 1.48), 2.0, 3.0, is_scorched=True)
+
+    # Torn Port Wing Root (Y in [-1.9, -5.6], X in [0.8, 4.8] -> well clear of Port breach ramp!)
+    _plane_add_wing_airfoil("Wing_Plane_PortRoot", col, mats, "Mat_Metal_Scorched", 2.4, 4.2, -1.9, -5.2, 3.1, 0.9, 1.42, 1.25)
+    for rbi in range(4):
+        ry = -4.8 - rbi * 0.45
+        create_box(f"Trim_PortWingRib_{rbi}", col, mats, "Mat_Metal_Scorched", 1.2, 3.2, ry - 0.04, ry + 0.04, 1.15, 1.52, bevel_w=0.008)
+    create_strut("Trim_PortSpar_F", col, mats, "Mat_Metal_Scorched", (2.8, -4.5, 1.32), (2.2, -6.5, 1.18), 0.11)
+
+    # Detached Scorched Left Engine Nacelle resting on dirt (-8.8, -6.5, 0.0)
+    _plane_add_turboprop("Prop_Plane_TurbineL_Detached", col, mats, (-8.8, -6.5, 0.62), 38.0, -9.0, is_scorched=True)
+
+    # Broken Landing Gear Struts & Rubber Tires (Main Stbd + Nose)
+    create_strut("Prop_Gear_MainStbdStrut", col, mats, "Mat_Metal_Scorched", (0.8, 4.4, 1.35), (0.5, 4.8, 0.38), 0.14)
+    create_cylinder("Prop_Gear_MainStbdWheel", col, mats, "Mat_Rubber_Dark", (0.5, 4.8, 0.42), 0.42, 0.42, 0.34, segments=18, bevel_w=0.04, rot_euler=(math.radians(90.0), 0.0, 0.0))
+    create_cylinder("Prop_Gear_NoseWheel", col, mats, "Mat_Rubber_Dark", (12.2, 0.0, 0.30), 0.30, 0.30, 0.24, segments=16, bevel_w=0.03, rot_euler=(math.radians(90.0), 0.0, 0.0))
+
+    # Red Roof ELT Beacon Housing
+    create_cylinder("Plane_ELT_Beacon", col, mats, "Mat_Emissive_Warning", (-7.5, 0.0, 3.54), 0.14, 0.10, 0.24, segments=12, bevel_w=0.02)
+
+    # Sheared Aft Tail Cone & Towering 9m Tall Vertical Fin (-14.4, +3.8, 0.0, pitched +18 deg, yaw -26 deg)
+    tail_root = create_empty("Prop_Plane_ShearedTail", col, (-14.4, 3.8, 0.0), rot_euler=(0.0, math.radians(-16.0), math.radians(-26.0)))
+    create_cylinder("Trim_Plane_TailCone", col, mats, "Mat_Aircraft_Aluminum", (-2.2, 0.0, 1.55), 1.65, 0.55, 6.4, segments=22, bevel_w=0.03, rot_euler=(0.0, math.radians(90.0), 0.0), parent=tail_root)
+    create_box("Trim_Plane_TailFinLower", col, mats, "Mat_Aircraft_Aluminum", -5.2, -1.4, -0.18, 0.18, 2.2, 6.2, bevel_w=0.04, pivot=(-3.3, 0.0, 4.2), rot_euler=(0.0, math.radians(-18.0), 0.0), parent=tail_root)
+    create_box("Trim_Plane_TailFinUpper", col, mats, "Mat_Hazard_YellowBlack", -6.2, -3.2, -0.15, 0.15, 6.0, 9.05, bevel_w=0.03, pivot=(-4.7, 0.0, 7.5), rot_euler=(0.0, math.radians(-16.0), 0.0), parent=tail_root)
+    create_box("Wing_Plane_TailStabL", col, mats, "Mat_Aircraft_Aluminum", -5.4, -3.0, -4.4, -0.2, 1.85, 2.08, bevel_w=0.02, rot_euler=(math.radians(-6.0), 0.0, math.radians(-14.0)), parent=tail_root)
+    create_box("Wing_Plane_TailStabR", col, mats, "Mat_Aircraft_Aluminum", -5.4, -3.0, 0.2, 4.4, 1.85, 2.08, bevel_w=0.02, rot_euler=(math.radians(6.0), 0.0, math.radians(14.0)), parent=tail_root)
+
+    # 7. 4 Crew Body Story Slots (2 inside cabin/cockpit + 2 along exterior debris)
+    create_empty("CrewBody_Slot_01", col, (-6.8, 0.35, z_fl))
+    create_empty("CrewBody_Slot_02", col, (9.2, 0.0, z_fl))
+    create_empty("CrewBody_Slot_03", col, (-16.5, -2.0, 0.05))
+    create_empty("CrewBody_Slot_04", col, (-5.5, -6.2, 0.05))
 
 
 def _rock_disp(p: Vector, seed: float, amp: float, freq: float = 0.28, voronoi_w: float = 0.55) -> float:
@@ -1498,6 +1870,38 @@ def build_coastal_breadcrumbs(mats):
     create_box("Trim_Pier_BrokenPlank1", col, mats, "Mat_Bark_Jungle", -1.2, 0.2, -0.6, 0.5, 2.22, 2.30, bevel_w=0.01, parent=pile_root, rot_euler=(0.0, 0.0, math.radians(-8.0)))
 
 
+def build_aegis4_crash_debris(mats):
+    """Build 5 crash skid debris pieces for Landmark_Aegis4_CrashDebris.fbx."""
+    col = make_collection("07_Aegis4_CrashDebris")
+
+    # 1. Torn riveted aircraft hull plate at (0, 0, 0)
+    hull_root = create_empty("Kit_Debris_TornHullPlate", col, (0, 0, 0))
+    create_box("Debris_HullSkin_A", col, mats, "Mat_Aircraft_Aluminum", -1.6, 1.6, -1.1, 1.1, 0.02, 0.14, bevel_w=0.02, parent=hull_root, rot_euler=(math.radians(8.0), math.radians(-6.0), math.radians(12.0)))
+    create_box("Debris_HullRib_B", col, mats, "Mat_Metal_Scorched", -1.4, 1.4, -0.12, 0.12, 0.08, 0.28, bevel_w=0.01, parent=hull_root, rot_euler=(0.0, math.radians(-6.0), math.radians(12.0)))
+
+    # 2. Snapped splintered jungle tree stump + fallen log at (10, 0, 0)
+    stump_root = create_empty("Kit_Debris_SnappedStump", col, (10, 0, 0))
+    create_cylinder("Debris_Stump_Base", col, mats, "Mat_Bark_Jungle", (0.0, 0.0, 0.65), 0.42, 0.28, 1.35, segments=10, bevel_w=0.02, parent=stump_root, rot_euler=(math.radians(8.0), math.radians(-10.0), 0.0))
+    create_cylinder("Debris_Stump_Log", col, mats, "Mat_Bark_Jungle", (1.6, 0.4, 0.26), 0.26, 0.20, 3.2, segments=10, bevel_w=0.02, parent=stump_root, rot_euler=(math.radians(86.0), math.radians(18.0), math.radians(24.0)))
+
+    # 3. Buckled research cargo crate at (20, 0, 0)
+    crate_root = create_empty("Kit_Debris_CargoCrate", col, (20, 0, 0))
+    create_box("Debris_Crate_Main", col, mats, "Mat_Hazard_YellowBlack", -0.65, 0.65, -0.48, 0.48, 0.0, 0.72, bevel_w=0.03, parent=crate_root, rot_euler=(math.radians(6.0), math.radians(-8.0), 0.0))
+    create_box("Debris_Crate_Lid", col, mats, "Mat_Metal_Scorched", -0.62, 0.62, -0.45, 0.45, 0.68, 0.80, bevel_w=0.02, parent=crate_root, rot_euler=(math.radians(14.0), math.radians(-5.0), math.radians(18.0)))
+
+    # 4. Detached landing wheel & hydraulic strut at (30, 0, 0)
+    wheel_root = create_empty("Kit_Debris_LandingWheel", col, (30, 0, 0))
+    create_cylinder("Debris_Wheel_Tire", col, mats, "Mat_Rubber_Dark", (0.0, 0.0, 0.42), 0.45, 0.45, 0.36, segments=16, bevel_w=0.04, parent=wheel_root, rot_euler=(math.radians(78.0), 0.0, math.radians(15.0)))
+    create_cylinder("Debris_Wheel_Hub", col, mats, "Mat_Aircraft_Aluminum", (0.0, 0.0, 0.42), 0.22, 0.22, 0.39, segments=12, bevel_w=0.01, parent=wheel_root, rot_euler=(math.radians(78.0), 0.0, math.radians(15.0)))
+    create_strut("Debris_Wheel_Strut", col, mats, "Mat_Metal_Scorched", (0.0, 0.0, 0.42), (1.1, 0.35, 0.22), 0.11, parent=wheel_root)
+
+    # 5. Torn burning wing fragment with exposed ribs at (42, 0, 0)
+    wing_root = create_empty("Kit_Debris_BurningWingFrag", col, (42, 0, 0))
+    _plane_add_wing_airfoil("Debris_Wing_Slab", col, mats, "Mat_Metal_Scorched", 0.0, 2.6, -2.0, 2.0, 1.9, 0.4, 0.22, 0.35, parent=wing_root)
+    for rbi, ry in enumerate((-2.2, -1.8, 1.8, 2.2)):
+        create_box(f"Debris_WingRib_{rbi}", col, mats, "Mat_Metal_Scorched", -0.8, 0.8, ry - 0.04, ry + 0.04, 0.10, 0.40, bevel_w=0.01, parent=wing_root)
+
+
 def export_collection_fbx(col_name: str, out_fbx: Path):
     out_fbx.parent.mkdir(parents=True, exist_ok=True)
     col = bpy.data.collections[col_name]
@@ -1539,6 +1943,7 @@ def main():
     build_ss_horizon(mats)
     build_exploration_props(mats)
     build_coastal_breadcrumbs(mats)
+    build_aegis4_crash_debris(mats)
 
     BLEND_OUT.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(BLEND_OUT))
@@ -1551,11 +1956,12 @@ def main():
         ("04_AbandonedShip_SSHorizon", FBX_DIR / "Landmark_AbandonedShip_SSHorizon.fbx"),
         ("05_Exploration_Props", FBX_DIR / "Landmark_Exploration_Props.fbx"),
         ("06_Coastal_Breadcrumbs", FBX_DIR / "Landmark_Coastal_Breadcrumbs.fbx"),
+        ("07_Aegis4_CrashDebris", FBX_DIR / "Landmark_Aegis4_CrashDebris.fbx"),
     ]
     for cname, fpath in exports:
         export_collection_fbx(cname, fpath)
 
-    print("ALL 6 LANDMARK & COASTAL BREADCRUMB FBX MODELS BUILT AND EXPORTED SUCCESSFULLY.")
+    print("ALL 7 LANDMARK & CRASH DEBRIS FBX MODELS BUILT AND EXPORTED SUCCESSFULLY.")
 
 
 if __name__ == "__main__":

@@ -972,33 +972,45 @@ namespace LastSignal.Editor
             ParticleSystem ps = smokeGo.AddComponent<ParticleSystem>();
             var main = ps.main;
             main.loop = true;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(9f, 12f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(4.5f, 6.2f);
-            main.startSize = new ParticleSystem.MinMaxCurve(4.5f, 8.0f);
-            main.startColor = new Color(0.18f, 0.18f, 0.19f, 0.58f);
-            main.maxParticles = 140;
+            main.prewarm = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(16f, 20f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(6.8f, 8.5f);
+            main.startSize = new ParticleSystem.MinMaxCurve(5.5f, 9.5f);
+            main.startColor = new Color(0.14f, 0.14f, 0.16f, 0.68f);
+            main.maxParticles = 240;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
 
             var emission = ps.emission;
-            emission.rateOverTime = 11f;
+            emission.rateOverTime = 12f;
 
             var shape = ps.shape;
             shape.shapeType = ParticleSystemShapeType.Cone;
-            shape.angle = 10f;
-            shape.radius = 2.2f;
+            shape.angle = 9f;
+            shape.radius = 2.4f;
             shape.rotation = new Vector3(-90f, 0f, 0f);
 
             var sizeOverLifetime = ps.sizeOverLifetime;
             sizeOverLifetime.enabled = true;
-            sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.65f, 1f, 2.6f));
+            sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.65f, 1f, 3.2f));
 
             var vel = ps.velocityOverLifetime;
             vel.enabled = true;
-            vel.x = new ParticleSystem.MinMaxCurve(0.8f);
-            vel.z = new ParticleSystem.MinMaxCurve(0.4f);
+            vel.x = new ParticleSystem.MinMaxCurve(1.6f);
+            vel.z = new ParticleSystem.MinMaxCurve(0.8f);
+
+            var colLife = ps.colorOverLifetime;
+            colLife.enabled = true;
+            Gradient grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(new Color(0.15f, 0.14f, 0.15f), 0f), new GradientColorKey(new Color(0.24f, 0.24f, 0.26f), 1f) },
+                new[] { new GradientAlphaKey(0.82f, 0.08f), new GradientAlphaKey(0.55f, 0.65f), new GradientAlphaKey(0f, 1f) }
+            );
+            colLife.color = new ParticleSystem.MinMaxGradient(grad);
 
             ParticleSystemRenderer psr = smokeGo.GetComponent<ParticleSystemRenderer>();
             psr.sharedMaterial = smokeMat;
+            psr.maxParticleSize = 1.5f;
         }
 
         private static void CreateDebugLandmarks(Terrain terrain)

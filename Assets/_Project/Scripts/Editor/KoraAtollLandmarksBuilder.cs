@@ -26,7 +26,7 @@ namespace LastSignal.Editor
         {
             "Floor_", "Wall_", "Ramp_", "Hull_", "Roof_", "Prop_", "Crate_",
             "Seat_", "Wing_", "Door_", "Plane_CaptainLocker", "Ship_HazmatLocker",
-            "Rock_Arch_", "Catwalk_", "Lintel_", "Sill_", "Fabric_"
+            "Rock_Arch_", "Catwalk_", "Lintel_", "Sill_", "Fabric_", "Debris_"
         };
 
         private enum LandmarkMatPreset
@@ -60,7 +60,7 @@ namespace LastSignal.Editor
             // 1. Create 1024x1024 PBR Materials
             Dictionary<string, Material> matMap = BuildAllLandmarkMaterials();
 
-            // 2. Remap all 6 Landmark & Coastal Breadcrumb FBXs
+            // 2. Remap all 7 Landmark, Breadcrumb & Debris FBXs
             string[] fbxNames =
             {
                 "Landmark_Parachute_Landing.fbx",
@@ -68,7 +68,8 @@ namespace LastSignal.Editor
                 "Landmark_Cave_ModularKit.fbx",
                 "Landmark_AbandonedShip_SSHorizon.fbx",
                 "Landmark_Exploration_Props.fbx",
-                "Landmark_Coastal_Breadcrumbs.fbx"
+                "Landmark_Coastal_Breadcrumbs.fbx",
+                "Landmark_Aegis4_CrashDebris.fbx"
             };
             foreach (string fbx in fbxNames)
             {
@@ -99,6 +100,8 @@ namespace LastSignal.Editor
                 out GameObject pfLifeRing,
                 out GameObject pfPierPiling);
 
+            BuildAegis4DebrisPrefabs(out GameObject[] pfCrashDebris);
+
             // 4. Assemble in KoraAtoll.unity & Clean Hierarchy
             Terrain terrain = GameObject.Find("KoraAtoll_Terrain")?.GetComponent<Terrain>();
             if (terrain == null)
@@ -113,7 +116,8 @@ namespace LastSignal.Editor
                 terrain, pfParachute, pfPlane, pfShip,
                 pfCaveMouth, pfCaveTunnel, pfCaveChamber, pfCliffBoulders,
                 pfBeacon, pfTruck, pfCamp,
-                pfWashedCrate, pfOilDrum, pfLifeRing, pfPierPiling);
+                pfWashedCrate, pfOilDrum, pfLifeRing, pfPierPiling,
+                pfCrashDebris);
             CleanupDuplicateSceneObjects();
             EditorUtility.SetDirty(terrain.terrainData);
             AssetDatabase.SaveAssets();
@@ -189,11 +193,59 @@ namespace LastSignal.Editor
             EditorUtility.SetDirty(warnMat);
             dict["Mat_Emissive_Warning"] = warnMat;
 
+            // Aegis-4 Research Livery Material
+            string liveryTexPath = $"{TexturesDir}/Plane_Aegis4Livery_Albedo.png";
+            ConfigureTex(liveryTexPath, isNormal: false, isLinear: false);
+            string liveryMatPath = $"{MaterialsDir}/Mat_Plane_Livery.mat";
+            Material liveryMat = AssetDatabase.LoadAssetAtPath<Material>(liveryMatPath);
+            if (liveryMat == null)
+            {
+                liveryMat = new Material(litShader);
+                AssetDatabase.CreateAsset(liveryMat, liveryMatPath);
+            }
+            else if (liveryMat.shader != litShader) liveryMat.shader = litShader;
+            liveryMat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(liveryTexPath));
+            liveryMat.SetColor("_BaseColor", Color.white);
+            liveryMat.SetFloat("_Metallic", 0.28f);
+            liveryMat.SetFloat("_Smoothness", 0.30f);
+            EditorUtility.SetDirty(liveryMat);
+            dict["Mat_Plane_Livery"] = liveryMat;
+
+            // Cockpit Gauge / Emergency Strip Subtle Emissive
+            string cockpitEmPath = $"{MaterialsDir}/Mat_Emissive_Cockpit.mat";
+            Material cockpitEm = AssetDatabase.LoadAssetAtPath<Material>(cockpitEmPath);
+            if (cockpitEm == null)
+            {
+                cockpitEm = new Material(litShader);
+                AssetDatabase.CreateAsset(cockpitEm, cockpitEmPath);
+            }
+            cockpitEm.SetColor("_BaseColor", new Color(1.0f, 0.30f, 0.12f));
+            cockpitEm.SetColor("_EmissionColor", new Color(1.0f, 0.28f, 0.08f) * 2.6f);
+            cockpitEm.EnableKeyword("_EMISSION");
+            EditorUtility.SetDirty(cockpitEm);
+            dict["Mat_Emissive_Cockpit"] = cockpitEm;
+
+            // Matte Dark Rubber Tires & Yoke Grips
+            string rubberPath = $"{MaterialsDir}/Mat_Rubber_Dark.mat";
+            Material rubberMat = AssetDatabase.LoadAssetAtPath<Material>(rubberPath);
+            if (rubberMat == null)
+            {
+                rubberMat = new Material(litShader);
+                AssetDatabase.CreateAsset(rubberMat, rubberPath);
+            }
+            rubberMat.SetColor("_BaseColor", new Color(0.09f, 0.09f, 0.10f));
+            rubberMat.SetFloat("_Metallic", 0.0f);
+            rubberMat.SetFloat("_Smoothness", 0.20f);
+            EditorUtility.SetDirty(rubberMat);
+            dict["Mat_Rubber_Dark"] = rubberMat;
+
             // Reuse shared Building materials if present
             Material hazard = AssetDatabase.LoadAssetAtPath<Material>($"{BuildingMatsDir}/Mat_Hazard_YellowBlack.mat");
             if (hazard != null) dict["Mat_Hazard_YellowBlack"] = hazard;
             Material glass = AssetDatabase.LoadAssetAtPath<Material>($"{BuildingMatsDir}/Mat_Glass_Shattered.mat");
             if (glass != null) dict["Mat_Glass_Shattered"] = glass;
+            Material steelDark = AssetDatabase.LoadAssetAtPath<Material>($"{BuildingMatsDir}/Mat_Steel_Dark.mat");
+            if (steelDark != null) dict["Mat_Steel_Dark"] = steelDark;
 
             return dict;
         }
@@ -416,7 +468,25 @@ namespace LastSignal.Editor
             inst.transform.position = Vector3.zero;
             inst.transform.rotation = Quaternion.identity;
 
-            AddLandmarkColliders(inst);
+            if (prefabName == "PF_Landmark_CrashedPlane_Aegis4")
+            {
+                AddPlaneColliders(inst);
+                GameObject dzInt = new GameObject("DZ_Aegis4_Interior");
+                dzInt.transform.SetParent(inst.transform, false);
+                dzInt.transform.localPosition = new Vector3(-0.8f, 1.75f, 0f);
+                BoxCollider bcInt = dzInt.AddComponent<BoxCollider>();
+                bcInt.isTrigger = true;
+                bcInt.size = new Vector3(21.6f, 2.7f, 3.1f);
+                DiscoveryZone dz = dzInt.AddComponent<DiscoveryZone>();
+                dz.locationId = "DZ_Aegis4_Interior";
+                dz.displayName = "Aegis-4 Cabin & Cockpit";
+                dz.zoneType = DiscoveryZoneType.Building;
+                dz.isDiscovered = false;
+            }
+            else
+            {
+                AddLandmarkColliders(inst);
+            }
             if (!string.IsNullOrEmpty(discoveryId))
             {
                 AttachDiscoveryTrigger(inst, discoveryId, discoveryTitle, triggerSize);
@@ -426,6 +496,69 @@ namespace LastSignal.Editor
             GameObject pf = PrefabUtility.SaveAsPrefabAsset(inst, path);
             Object.DestroyImmediate(inst);
             return pf;
+        }
+
+        private static void AddPlaneColliders(GameObject root)
+        {
+            // Clean non-blocking BoxColliders in PF_Landmark_CrashedPlane_Aegis4 local Unity coords
+            // (Blender +X Nose -> Unity -X, Blender +Y Stbd -> Unity -Z, Blender +Z Up -> Unity +Y)
+            AddBoxCol(root, new Vector3(-0.7f, 0.21f, 0.0f), new Vector3(21.4f, 0.42f, 3.24f)); // Cabin & Cockpit floor top Y=0.42
+            AddBoxCol(root, new Vector3( 8.08f, 1.65f,  1.92f), new Vector3( 3.85f, 2.40f, 0.36f)); // Port Wall Aft (leaves Breach X in [2.05, 6.15] open!)
+            AddBoxCol(root, new Vector3(-3.08f, 1.65f,  1.92f), new Vector3(10.25f, 2.40f, 0.36f)); // Port Wall Fwd
+            AddBoxCol(root, new Vector3(-0.90f, 1.65f, -1.92f), new Vector3(18.20f, 2.40f, 0.36f)); // Starboard Wall
+            AddBoxCol(root, new Vector3(-0.90f, 3.28f,  0.00f), new Vector3(18.20f, 0.40f, 3.20f)); // Cabin Roof (bottom Y=3.08)
+
+            // Cockpit Walls, Roof & Nose Cap (Blender X 8.2..12.6 -> Unity X -12.6..-8.2)
+            AddBoxCol(root, new Vector3(-10.4f, 1.50f,  1.55f), new Vector3(4.4f, 2.20f, 0.36f));
+            AddBoxCol(root, new Vector3(-10.4f, 1.50f, -1.55f), new Vector3(4.4f, 2.20f, 0.36f));
+            AddBoxCol(root, new Vector3(-10.4f, 2.95f,  0.00f), new Vector3(4.4f, 0.40f, 2.80f));
+            AddBoxCol(root, new Vector3(-12.8f, 1.40f,  0.00f), new Vector3(0.9f, 2.20f, 2.60f));
+
+            // Child Ramps, Bulkhead, Seats (along outer walls), Wings, Tail, Lockers, Engines
+            string[] planeChildPrefixes =
+            {
+                "Ramp_", "Wall_Plane_Cockpit", "Lintel_Plane_Cockpit",
+                "Seat_Plane_", "Crate_Plane_", "Prop_OverheadBin_",
+                "Prop_Plane_CockpitConsole", "Prop_CockpitPedestal",
+                "Plane_CaptainLocker", "Wing_Plane_", "Prop_Plane_Turbine",
+                "Prop_Gear_", "Trim_Plane_Tail"
+            };
+            foreach (MeshFilter mf in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.sharedMesh == null) continue;
+                string n = mf.gameObject.name;
+                bool match = false;
+                foreach (string p in planeChildPrefixes)
+                {
+                    if (n.StartsWith(p, StringComparison.Ordinal)) { match = true; break; }
+                }
+                if (!match) continue;
+                BoxCollider bc = mf.gameObject.GetComponent<BoxCollider>();
+                if (bc == null) bc = mf.gameObject.AddComponent<BoxCollider>();
+                bc.center = mf.sharedMesh.bounds.center;
+                bc.size = mf.sharedMesh.bounds.size;
+            }
+        }
+
+        private static void BuildAegis4DebrisPrefabs(out GameObject[] debrisPrefabs)
+        {
+            GameObject fbx = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/Landmark_Aegis4_CrashDebris.fbx");
+            GameObject tmp = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
+            try
+            {
+                debrisPrefabs = new[]
+                {
+                    ExtractKit(tmp.transform, "Kit_Debris_TornHullPlate",   "PF_Debris_TornHullPlate"),
+                    ExtractKit(tmp.transform, "Kit_Debris_SnappedStump",    "PF_Debris_SnappedStump"),
+                    ExtractKit(tmp.transform, "Kit_Debris_CargoCrate",      "PF_Debris_CargoCrate"),
+                    ExtractKit(tmp.transform, "Kit_Debris_LandingWheel",    "PF_Debris_LandingWheel"),
+                    ExtractKit(tmp.transform, "Kit_Debris_BurningWingFrag", "PF_Debris_BurningWingFrag"),
+                };
+            }
+            finally
+            {
+                Object.DestroyImmediate(tmp);
+            }
         }
 
         private static void BuildCaveKitPrefabs(
@@ -727,7 +860,8 @@ namespace LastSignal.Editor
             GameObject pfWashedCrate,
             GameObject pfOilDrum,
             GameObject pfLifeRing,
-            GameObject pfPierPiling)
+            GameObject pfPierPiling,
+            GameObject[] pfCrashDebris)
         {
             GameObject existing = GameObject.Find("World_Landmarks");
             if (existing != null) Object.DestroyImmediate(existing);
@@ -741,16 +875,12 @@ namespace LastSignal.Editor
             // 2. Mountain Overlook Survey Beacon on rim (605, 128, 443)
             PlaceSimple(pfBeacon, root.transform, terrain, baseY, 605f, 443f, sink: 0.15f, yawDeg: -30f);
 
-            // 3. Crashed Plane Aegis-4 at (260, 42, 580)
+            // 3. Crashed Plane Aegis-4 at (260, 42, 580) + 85m Crash Skid Scar & 110m+ Smoke Plume
             GameObject planeGo = PlaceSimple(pfPlane, root.transform, terrain, baseY, 260f, 580f, sink: 0.0f, yawDeg: 24f);
-            AddPlaneFireEmbers(planeGo);
-            // Align VFX_Aegis4_SmokePlume with scorched right engine
-            GameObject smoke = GameObject.Find("VFX_Aegis4_SmokePlume");
-            Transform turbine = planeGo.transform.Find("Prop_Plane_TurbineR");
-            if (smoke != null && turbine != null)
-            {
-                smoke.transform.position = turbine.position + new Vector3(0f, 0.8f, 0f);
-            }
+            AddPlaneAtmosphereAndLights(planeGo);
+            UpgradeAegis4SmokePlume(planeGo);
+            DressAegis4CrashScar(root.transform, terrain, baseY, pfCrashDebris);
+            EnsureAegis4CrashSiteTrigger(terrain, baseY);
 
             // 4. Cave 1 (The Nest) at (950, 36, 840) plunged deep uphill into the 92m ridge
             AssembleCaveSystem(
@@ -1356,10 +1486,217 @@ namespace LastSignal.Editor
             Debug.Log($"[LAST SIGNAL] Re-baked World_NavMesh: {tri.vertices.Length} vertices, {tri.indices.Length / 3} triangles.");
         }
 
-        private static void AddPlaneFireEmbers(GameObject planeGo)
+        private static void EnsureAegis4CrashSiteTrigger(Terrain terrain, float baseY)
+        {
+            GameObject dzRoot = GameObject.Find("World_DiscoveryZones");
+            if (dzRoot == null) dzRoot = new GameObject("World_DiscoveryZones");
+
+            DiscoveryZone[] existingZones = dzRoot.GetComponentsInChildren<DiscoveryZone>(true);
+            foreach (DiscoveryZone existingDz in existingZones)
+            {
+                if (existingDz == null) continue;
+                if (existingDz.locationId == "LM_03_Aegis4" ||
+                    existingDz.locationId == "DZ_Aegis4_CrashSite" ||
+                    existingDz.name == "DZ_LM_03_Aegis4" ||
+                    existingDz.name == "DiscoveryTrigger_LM_03_Aegis4" ||
+                    existingDz.name == "DZ_Aegis4_CrashSite")
+                {
+                    Object.DestroyImmediate(existingDz.gameObject);
+                }
+            }
+
+            float gy = terrain.SampleHeight(new Vector3(260f, 0f, 580f)) + baseY;
+            GameObject go = new GameObject("DZ_Aegis4_CrashSite");
+            go.transform.SetParent(dzRoot.transform, false);
+            go.transform.position = new Vector3(260f, gy, 580f);
+            SphereCollider sc = go.AddComponent<SphereCollider>();
+            sc.isTrigger = true;
+            sc.radius = 45f;
+            DiscoveryZone dz = go.AddComponent<DiscoveryZone>();
+            dz.locationId = "DZ_Aegis4_CrashSite";
+            dz.displayName = "Aegis-4 Crash Site";
+            dz.zoneType = DiscoveryZoneType.Landmark;
+            dz.isDiscovered = false;
+        }
+
+        private static void DressAegis4CrashScar(Transform landmarksRoot, Terrain terrain, float baseY, GameObject[] pfCrashDebris)
+        {
+            // A. Paint 85m Crash Skid Scar (TL_OvergrownTrailDirt + TL_JungleForestFloor) along (338, 548) -> (260, 580)
+            TerrainData data = terrain.terrainData;
+            if (data.alphamapLayers >= 5)
+            {
+                int aRes = data.alphamapResolution;
+                Vector3 tPos = terrain.transform.position;
+                int x0 = Mathf.Clamp(Mathf.FloorToInt(((210f - tPos.x) / data.size.x) * aRes), 0, aRes - 1);
+                int x1 = Mathf.Clamp(Mathf.CeilToInt(((355f - tPos.x) / data.size.x) * aRes), 0, aRes - 1);
+                int z0 = Mathf.Clamp(Mathf.FloorToInt(((528f - tPos.z) / data.size.z) * aRes), 0, aRes - 1);
+                int z1 = Mathf.Clamp(Mathf.CeilToInt(((628f - tPos.z) / data.size.z) * aRes), 0, aRes - 1);
+                int w = x1 - x0 + 1;
+                int h = z1 - z0 + 1;
+                float[,,] alpha = data.GetAlphamaps(x0, z0, w, h);
+                int layers = data.alphamapLayers;
+
+                Vector2 pA = new Vector2(338f, 548f);
+                Vector2 pB = new Vector2(260f, 580f);
+                Vector2 ab = pB - pA;
+                float ab2 = ab.sqrMagnitude;
+
+                for (int iz = 0; iz < h; iz++)
+                {
+                    float wz = tPos.z + ((z0 + iz + 0.5f) / aRes) * data.size.z;
+                    for (int ix = 0; ix < w; ix++)
+                    {
+                        float wx = tPos.x + ((x0 + ix + 0.5f) / aRes) * data.size.x;
+                        Vector2 p = new Vector2(wx, wz);
+                        float t = Mathf.Clamp01(Vector2.Dot(p - pA, ab) / ab2);
+                        Vector2 proj = pA + ab * t;
+                        float dSeg = Vector2.Distance(p, proj);
+                        float dCrash = Vector2.Distance(p, pB);
+                        float noise = (Mathf.PerlinNoise(wx * 0.16f, wz * 0.16f) - 0.5f) * 3.5f;
+
+                        float skidW = 1f - SmoothStep01(5.5f, 11.5f, dSeg + noise);
+                        float scarW = 1f - SmoothStep01(14f, 27f, dCrash + noise);
+                        float strength = Mathf.Clamp01(Mathf.Max(skidW, scarW));
+                        if (strength <= 0.02f) continue;
+
+                        float[] tgt = new float[layers];
+                        float dirtFrac = Mathf.Clamp01(0.42f + 0.38f * (1f - SmoothStep01(0f, 7f, dSeg)) + (noise * 0.06f));
+                        tgt[1] = dirtFrac;         // TL_OvergrownTrailDirt
+                        tgt[2] = 1f - dirtFrac;    // TL_JungleForestFloor
+                        float sum = 0f;
+                        for (int l = 0; l < layers; l++)
+                        {
+                            alpha[iz, ix, l] = Mathf.Lerp(alpha[iz, ix, l], tgt[l], strength);
+                            sum += alpha[iz, ix, l];
+                        }
+                        if (sum > 1e-5f)
+                        {
+                            for (int l = 0; l < layers; l++) alpha[iz, ix, l] /= sum;
+                        }
+                    }
+                }
+                data.SetAlphamaps(x0, z0, alpha);
+            }
+
+            // B. Prune terrain trees inside 45m crash clearing + 85m skid corridor
+            Vector3 tOrigin = terrain.transform.position;
+            TreeInstance[] existing = data.treeInstances;
+            var kept = new List<TreeInstance>(existing.Length);
+            Vector2 sA = new Vector2(338f, 548f);
+            Vector2 sB = new Vector2(260f, 580f);
+            Vector2 sab = sB - sA;
+            float sab2 = sab.sqrMagnitude;
+            int pruned = 0;
+            foreach (TreeInstance ti in existing)
+            {
+                float wx = tOrigin.x + ti.position.x * data.size.x;
+                float wz = tOrigin.z + ti.position.z * data.size.z;
+                Vector2 pt = new Vector2(wx, wz);
+                float tSeg = Mathf.Clamp01(Vector2.Dot(pt - sA, sab) / sab2);
+                float dSeg = Vector2.Distance(pt, sA + sab * tSeg);
+                if (Vector2.Distance(pt, sB) < 46f || dSeg < 13f) pruned++;
+                else kept.Add(ti);
+            }
+            if (pruned > 0)
+            {
+                data.treeInstances = kept.ToArray();
+                Debug.Log($"[LAST SIGNAL] Cleared {pruned} trees across Aegis-4 crash scar & 85m skid corridor.");
+            }
+
+            // C. Place 85m Debris Trail flanking centerline (keeping center walkable path unobstructed)
+            if (pfCrashDebris == null || pfCrashDebris.Length < 5) return;
+            GameObject debrisRoot = new GameObject("Aegis4_CrashDebrisTrail");
+            debrisRoot.transform.SetParent(landmarksRoot, false);
+
+            Vector2 dir = (sB - sA).normalized;
+            Vector2 perp = new Vector2(-dir.y, dir.x);
+            // idx: 0=HullPlate, 1=SnappedStump, 2=CargoCrate, 3=LandingWheel, 4=BurningWingFrag
+            (float tPosAlong, float sideOffset, float yaw, int idx, float sink)[] specs =
+            {
+                (0.10f,  5.2f,  25f, 1, 0.08f),
+                (0.18f, -4.6f, -42f, 2, 0.04f),
+                (0.28f, -5.0f,  68f, 0, 0.04f),
+                (0.36f,  5.5f, -15f, 1, 0.08f),
+                (0.46f, -4.2f, 110f, 3, 0.04f),
+                (0.58f,  5.2f,  48f, 4, 0.06f), // Burning wing fragment ~34m SE of fuselage
+                (0.68f, -5.4f, -80f, 1, 0.08f),
+                (0.75f,  4.4f,  15f, 2, 0.04f),
+                (0.84f, -4.8f, 132f, 0, 0.04f),
+                (0.92f,  6.2f, -35f, 2, 0.04f),
+            };
+            foreach (var (tAlong, lat, yaw, idx, sink) in specs)
+            {
+                Vector2 wp2 = Vector2.Lerp(sA, sB, tAlong) + perp * lat;
+                GameObject d = PlaceSimple(pfCrashDebris[idx], debrisRoot.transform, terrain, baseY, wp2.x, wp2.y, sink, yaw);
+                if (idx == 4)
+                {
+                    AddPointLight(d.transform, "Light_Debris_WingFire", new Vector3(0f, 0.9f, 0f), new Color(1.0f, 0.42f, 0.10f), 2.8f, 12f, castShadows: false, cullDistance: 65f);
+                    AddSmallEmbers(d.transform, new Vector3(0f, 0.4f, 0f));
+                }
+            }
+        }
+
+        private static void UpgradeAegis4SmokePlume(GameObject planeGo)
+        {
+            GameObject smoke = GameObject.Find("VFX_Aegis4_SmokePlume");
+            if (smoke == null) return;
+            Transform turbine = planeGo.transform.Find("Prop_Plane_TurbineR");
+            if (turbine != null)
+            {
+                smoke.transform.position = turbine.position + new Vector3(0f, 0.9f, 0f);
+            }
+            ParticleSystem ps = smoke.GetComponent<ParticleSystem>();
+            if (ps != null)
+            {
+                var main = ps.main;
+                main.loop = true;
+                main.playOnAwake = true;
+                main.prewarm = true;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(16f, 20f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(6.8f, 8.5f); // 110m–145m plume height
+                main.startSize = new ParticleSystem.MinMaxCurve(5.5f, 9.5f);
+                main.startColor = new Color(0.14f, 0.14f, 0.16f, 0.68f);
+                main.maxParticles = 240;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
+
+                var emission = ps.emission;
+                emission.rateOverTime = 12f;
+
+                var shape = ps.shape;
+                shape.shapeType = ParticleSystemShapeType.Cone;
+                shape.angle = 9f;
+                shape.radius = 2.4f;
+                shape.rotation = new Vector3(-90f, 0f, 0f);
+
+                var sizeOverLifetime = ps.sizeOverLifetime;
+                sizeOverLifetime.enabled = true;
+                sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.65f, 1f, 3.2f));
+
+                var vel = ps.velocityOverLifetime;
+                vel.enabled = true;
+                vel.x = new ParticleSystem.MinMaxCurve(1.6f);
+                vel.z = new ParticleSystem.MinMaxCurve(0.8f);
+
+                var colLife = ps.colorOverLifetime;
+                colLife.enabled = true;
+                Gradient grad = new Gradient();
+                grad.SetKeys(
+                    new[] { new GradientColorKey(new Color(0.15f, 0.14f, 0.15f), 0f), new GradientColorKey(new Color(0.24f, 0.24f, 0.26f), 1f) },
+                    new[] { new GradientAlphaKey(0.82f, 0.08f), new GradientAlphaKey(0.55f, 0.65f), new GradientAlphaKey(0f, 1f) }
+                );
+                colLife.color = new ParticleSystem.MinMaxGradient(grad);
+
+                ParticleSystemRenderer psr = smoke.GetComponent<ParticleSystemRenderer>();
+                if (psr != null) psr.maxParticleSize = 1.5f;
+            }
+            EditorUtility.SetDirty(smoke);
+        }
+
+        private static void AddPlaneAtmosphereAndLights(GameObject planeGo)
         {
             Transform turbine = planeGo.transform.Find("Prop_Plane_TurbineR");
-            Vector3 pos = turbine != null ? turbine.localPosition + new Vector3(0f, 0.5f, 0f) : new Vector3(0f, 1.5f, -4f);
+            Vector3 pos = turbine != null ? turbine.localPosition + new Vector3(0f, 0.5f, 0f) : new Vector3(-2.0f, 1.5f, -5.8f);
 
             GameObject fx = new GameObject("VFX_Aegis4_FireSparks");
             fx.transform.SetParent(planeGo.transform, false);
@@ -1373,8 +1710,9 @@ namespace LastSignal.Editor
             main.startSize = new ParticleSystem.MinMaxCurve(0.12f, 0.28f);
             main.startColor = new Color(1.0f, 0.42f, 0.08f, 0.9f);
             main.maxParticles = 80;
+            main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
             var em = ps.emission;
-            em.rateOverTime = 22f;
+            em.rateOverTime = 24f;
             var sh = ps.shape;
             sh.shapeType = ParticleSystemShapeType.Cone;
             sh.angle = 25f;
@@ -1387,7 +1725,63 @@ namespace LastSignal.Editor
                 fx.GetComponent<ParticleSystemRenderer>().sharedMaterial = sparkMat;
             }
 
-            AddPointLight(planeGo.transform, "Light_Aegis4_Fire", pos + new Vector3(0f, 0.8f, 0f), new Color(1.0f, 0.45f, 0.12f), 3.5f, 14f, castShadows: true, cullDistance: 75f);
+            AddPointLight(planeGo.transform, "Light_Aegis4_Fire", pos + new Vector3(0f, 0.8f, 0f), new Color(1.0f, 0.45f, 0.12f), 3.6f, 15f, castShadows: true, cullDistance: 75f);
+
+            // Moody flickering cabin emergency lights (castShadows=false -> 0 shadow atlas bloat)
+            GameObject em1 = AddPointLight(planeGo.transform, "Light_Aegis4_CabinEmerg1", new Vector3(5.5f, 2.55f, 0.0f), new Color(1.0f, 0.24f, 0.12f), 1.6f, 9f, castShadows: false, cullDistance: 65f);
+            em1.AddComponent<BeaconFlicker>().Configure(0.25f, 1.85f, 3.2f);
+
+            GameObject em2 = AddPointLight(planeGo.transform, "Light_Aegis4_CabinEmerg2", new Vector3(-3.5f, 2.55f, 0.0f), new Color(1.0f, 0.52f, 0.16f), 1.7f, 9.5f, castShadows: false, cullDistance: 65f);
+            em2.AddComponent<BeaconFlicker>().Configure(0.35f, 1.95f, 4.7f);
+
+            // Cockpit instrument console glow
+            AddPointLight(planeGo.transform, "Light_Aegis4_CockpitGlow", new Vector3(-10.5f, 1.65f, 0.0f), new Color(1.0f, 0.36f, 0.14f), 1.4f, 6.5f, castShadows: false, cullDistance: 60f);
+
+            // Pulsing red roof ELT distress beacon (use renderer bounds center since mesh verts are at local offset)
+            Transform elt = planeGo.transform.Find("Plane_ELT_Beacon");
+            Renderer eltRend = elt != null ? elt.GetComponent<Renderer>() : null;
+            Vector3 eltPos = eltRend != null
+                ? planeGo.transform.InverseTransformPoint(eltRend.bounds.center + new Vector3(0f, 0.28f, 0f))
+                : new Vector3(7.5f, 3.85f, 0f);
+            GameObject eltLight = AddPointLight(planeGo.transform, "Light_Aegis4_ELTBeacon", eltPos, new Color(1.0f, 0.12f, 0.06f), 4.5f, 38f, castShadows: false, cullDistance: 0f);
+            eltLight.AddComponent<BeaconFlicker>().Configure(0.15f, 6.5f, 3.0f);
+
+            // Interior Box-Projected Reflection Probe for weathered metallic cabin realism
+            GameObject probeGo = new GameObject("Probe_Aegis4_Interior");
+            probeGo.transform.SetParent(planeGo.transform, false);
+            probeGo.transform.localPosition = new Vector3(-0.8f, 1.75f, 0f);
+            ReflectionProbe rp = probeGo.AddComponent<ReflectionProbe>();
+            rp.mode = ReflectionProbeMode.Realtime;
+            rp.refreshMode = ReflectionProbeRefreshMode.OnAwake;
+            rp.boxProjection = true;
+            rp.size = new Vector3(22f, 3.6f, 4.0f);
+            rp.intensity = 0.75f;
+        }
+
+        private static void AddSmallEmbers(Transform parent, Vector3 localPos)
+        {
+            GameObject fx = new GameObject("VFX_WingFrag_FireEmbers");
+            fx.transform.SetParent(parent, false);
+            fx.transform.localPosition = localPos;
+            ParticleSystem ps = fx.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.loop = true;
+            main.playOnAwake = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(1.0f, 1.8f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.2f, 2.6f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.12f, 0.25f);
+            main.startColor = new Color(1.0f, 0.45f, 0.10f, 0.85f);
+            main.maxParticles = 40;
+            main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
+            var em = ps.emission;
+            em.rateOverTime = 14f;
+            var sh = ps.shape;
+            sh.shapeType = ParticleSystemShapeType.Cone;
+            sh.angle = 22f;
+            sh.radius = 0.45f;
+            sh.rotation = new Vector3(-90f, 0f, 0f);
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/Mat_PlaneSmokePlume.mat");
+            if (mat != null) fx.GetComponent<ParticleSystemRenderer>().sharedMaterial = mat;
         }
 
         private static void AddShipHoldLights(GameObject shipGo)
@@ -1606,6 +2000,7 @@ namespace LastSignal.Editor
             string[] required =
             {
                 "Plane_CaptainLocker", "Plane_CaptainLocker_Door", "Plane_Locker_Keypad",
+                "Plane_ELT_Beacon", "Light_Aegis4_ELTBeacon", "DZ_Aegis4_Interior", "DZ_Aegis4_CrashSite",
                 "CrewBody_Slot_01", "CrewBody_Slot_02", "CrewBody_Slot_03", "CrewBody_Slot_04",
                 "Cave1_LootBackpack_Slot", "Cave2_SecurityOfficer_Slot",
                 "Ship_HazmatLocker", "Ship_HazmatLocker_Door",
@@ -1616,6 +2011,14 @@ namespace LastSignal.Editor
             foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
             {
                 if (!map.ContainsKey(t.name)) map[t.name] = t;
+            }
+            GameObject dzRoot = GameObject.Find("World_DiscoveryZones");
+            if (dzRoot != null)
+            {
+                foreach (Transform t in dzRoot.GetComponentsInChildren<Transform>(true))
+                {
+                    if (!map.ContainsKey(t.name)) map[t.name] = t;
+                }
             }
 
             bool allFound = true;
@@ -1640,14 +2043,18 @@ namespace LastSignal.Editor
             Transform plane = root.transform.Find("PF_Landmark_CrashedPlane_Aegis4");
             CheckWaypoints(plane, "Aegis4_Plane", new[]
             {
-                ("RearEntry",       new Vector3(-11.0f, 0.37f,  0.0f)),
-                ("PortBreach",      new Vector3( -5.3f, 0.37f, -2.0f)),
-                ("CabinAft",        new Vector3( -7.5f, 0.37f,  0.0f)),
-                ("CabinMid",        new Vector3(  0.0f, 0.37f,  0.0f)),
-                ("CaptainLocker",   new Vector3(  5.4f, 0.37f,  0.4f)),
-                ("CockpitDoor",     new Vector3(  6.5f, 0.37f,  0.0f)),
-                ("CockpitInterior", new Vector3(  8.2f, 0.37f,  0.0f)),
-            }, useBlenderAxisFlip: true, ref passCount, ref failCount);
+                ("SkidTrailApproach",  new Vector3(-18.0f, 0.05f,  0.0f)),
+                ("RearRampFoot",       new Vector3(-12.2f, 0.12f,  0.0f)),
+                ("RearRampTop",        new Vector3(-10.0f, 0.44f,  0.0f)),
+                ("PortBreachFoot",     new Vector3( -4.1f, 0.12f, -3.5f)),
+                ("PortBreachTop",      new Vector3( -4.1f, 0.44f, -1.6f)),
+                ("CabinAft",           new Vector3( -7.2f, 0.44f,  0.0f)),
+                ("CabinMid",           new Vector3( -1.0f, 0.44f,  0.0f)),
+                ("CabinForward",       new Vector3(  4.2f, 0.44f,  0.0f)),
+                ("CaptainLockerFront", new Vector3(  6.8f, 0.44f,  0.2f)),
+                ("CockpitDoorway",     new Vector3(  8.2f, 0.44f,  0.0f)),
+                ("CockpitInterior",    new Vector3(  9.6f, 0.44f,  0.0f)),
+            }, useBlenderAxisFlip: true, ref passCount, ref failCount, terrain: terrain, baseY: baseY);
 
             Transform cave1 = root.transform.Find("Cave1_TheNest");
             CheckCaveBurialCover(terrain, baseY, cave1, "Cave1_TheNest", ref passCount, ref failCount);
@@ -1762,7 +2169,7 @@ namespace LastSignal.Editor
             {
                 Vector3 localPos = useBlenderAxisFlip ? new Vector3(-rawPos.x, rawPos.y, -rawPos.z) : rawPos;
                 Vector3 worldFloor = root.TransformPoint(localPos);
-                if (terrain != null && wpName == "TrailApproach")
+                if (terrain != null && (wpName == "TrailApproach" || wpName == "SkidTrailApproach"))
                 {
                     worldFloor.y = terrain.SampleHeight(new Vector3(worldFloor.x, 0f, worldFloor.z)) + baseY + 0.05f;
                 }

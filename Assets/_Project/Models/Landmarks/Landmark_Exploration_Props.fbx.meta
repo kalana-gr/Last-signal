@@ -42,6 +42,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_Emissive_Cockpit
+    second: {fileID: 2100000, guid: a79ebc06d36302441b68d6d58bd7d9e1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_Emissive_Warning
     second: {fileID: 2100000, guid: 2cd27f1518d3a71469f04db6b754c89f, type: 2}
   - first:
@@ -77,6 +82,16 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Mat_Plane_Livery
+    second: {fileID: 2100000, guid: 1f9729d7dcb897144ac542d9b5db994a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Rubber_Dark
+    second: {fileID: 2100000, guid: c03608f3290b866408348365ea6bfbbc, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mat_Ship_DeckSteel
     second: {fileID: 2100000, guid: 82d1906448ffa9142aa00c64853ea318, type: 2}
   - first:
@@ -89,6 +104,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Mat_Ship_SSHorizonName
     second: {fileID: 2100000, guid: aff09b9e777f60540b898a0632fe2d89, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Steel_Dark
+    second: {fileID: 2100000, guid: 4e69911760122474faad469869b8004c, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
