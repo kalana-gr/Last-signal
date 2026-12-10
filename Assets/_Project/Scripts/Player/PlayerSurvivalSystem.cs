@@ -53,6 +53,7 @@ namespace LastSignal.Player
         public bool ShowRadiationWarning => _isInActiveRadiation && !HasFullRadiationProtection && !IsDead;
 
         public event Action OnStatsChanged;
+        public event Action<float> OnDamaged;
         public event Action OnHazmatChanged;
         public event Action<bool> OnRadiationWarningChanged;
         public event Action OnPlayerDied;
@@ -115,6 +116,7 @@ namespace LastSignal.Player
         {
             if (IsDead || amount <= 0f) return;
             health = Mathf.Max(0f, health - amount);
+            OnDamaged?.Invoke(amount);
             if (triggerHitAnim && health > 0f && _hitAnimCooldown <= 0f && _controller != null)
             {
                 _controller.TriggerHitAnimation();
@@ -155,6 +157,15 @@ namespace LastSignal.Player
         {
             health = maxHealth;
             hunger = maxHunger;
+            _isInActiveRadiation = false;
+            OnStatsChanged?.Invoke();
+            OnRadiationWarningChanged?.Invoke(false);
+        }
+
+        public void RespawnAtCheckpointReset()
+        {
+            health = maxHealth;
+            hunger = Mathf.Max(hunger, 60f);
             _isInActiveRadiation = false;
             OnStatsChanged?.Invoke();
             OnRadiationWarningChanged?.Invoke(false);

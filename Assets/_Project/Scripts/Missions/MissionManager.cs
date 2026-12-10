@@ -320,8 +320,8 @@ namespace LastSignal.Missions
             {
                 activeStage = MissionStage.Mission5_SSHorizon;
                 survivalHUD?.SetObjectiveDisplay(
-                    "MISSION 5 — SS HORIZON",
-                    "Board the grounded freighter in Ship Cove & open the Cargo Hold Hazmat Locker.");
+                    "MISSION 5 \u2014 SS HORIZON",
+                    "Board SS Horizon in Ship Cove, defeat the Werewolf from range, and open the Cargo Hold Hazmat Locker.");
                 return;
             }
 

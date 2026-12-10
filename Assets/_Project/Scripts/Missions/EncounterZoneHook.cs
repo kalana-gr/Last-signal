@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Collections.Generic;
+using LastSignal.Combat;
 using LastSignal.UI;
 using UnityEngine;
 using UnityEngine.Events;
@@ -6,9 +8,8 @@ using UnityEngine.Events;
 namespace LastSignal.Missions
 {
     /// <summary>
-    /// Lightweight Phase 7 combat encounter hook placed in enemy arenas (Bldg 2 Wolf, Cave 1 Pack,
-    /// Cave 2 Bear, SS Horizon Reaver, Nuclear Lab Subject Zero).
-    /// Auto-resolves after a brief atmospheric suspense cue when requireCombatClear == false.
+    /// Active Phase 7 combat encounter controller placed in each enemy arena (Building 2 Wolf,
+    /// Cave 1 Pack, Cave 2 Bear, SS Horizon Werewolf, Nuclear Lab Subject Zero).
     /// </summary>
     [RequireComponent(typeof(Collider))]
     public class EncounterZoneHook : MonoBehaviour
@@ -20,15 +21,22 @@ namespace LastSignal.Missions
         [SerializeField] private bool isTriggered;
         [SerializeField] private bool isCleared;
         [SerializeField] private Transform[] enemySpawnPoints;
+        [SerializeField] private CreatureAI[] encounterCreatures;
+        [SerializeField] private Vector3 checkpointPos;
+        [SerializeField] private float checkpointYaw;
+
+        private readonly HashSet<CreatureAI> _defeated = new HashSet<CreatureAI>();
 
         public UnityEvent OnEncounterTriggered = new UnityEvent();
         public UnityEvent OnEncounterCleared = new UnityEvent();
 
         public string EncounterId => encounterId;
         public string DisplayName => displayName;
+        public bool RequireCombatClear => requireCombatClear;
         public bool IsTriggered => isTriggered;
         public bool IsCleared => isCleared;
         public Transform[] EnemySpawnPoints => enemySpawnPoints;
+        public CreatureAI[] EncounterCreatures => encounterCreatures;
 
         public void Configure(
             string id,
@@ -46,6 +54,22 @@ namespace LastSignal.Missions
             if (col != null) col.isTrigger = true;
         }
 
+        public void ConfigureCombat(
+            string id,
+            string title,
+            string subtitle,
+            bool combatClearRequired,
+            Transform[] spawnPoints,
+            CreatureAI[] creatures,
+            Vector3 safeCheckpointPos,
+            float safeCheckpointYaw)
+        {
+            Configure(id, title, subtitle, combatClearRequired, spawnPoints);
+            encounterCreatures = creatures;
+            checkpointPos = safeCheckpointPos;
+            checkpointYaw = safeCheckpointYaw;
+        }
+
         private void Reset()
         {
             Collider col = GetComponent<Collider>();
@@ -55,7 +79,19 @@ namespace LastSignal.Missions
         private void OnTriggerEnter(Collider other)
         {
             if (isTriggered || other == null || !other.CompareTag("Player")) return;
+            TriggerEncounter();
+        }
 
+        public void ForceTriggerFromCombat()
+        {
+            if (!isTriggered)
+            {
+                TriggerEncounter();
+            }
+        }
+
+        private void TriggerEncounter()
+        {
             isTriggered = true;
             PlaySuspenseSting();
 
@@ -64,11 +100,65 @@ namespace LastSignal.Missions
                 SurvivalHUD.Instance.ShowSubtitle(suspenseSubtitle, 4.5f);
             }
 
+            if (checkpointPos.sqrMagnitude > 1f)
+            {
+                SurvivalHUD.Instance?.SetCheckpoint(checkpointPos, checkpointYaw);
+            }
+
             OnEncounterTriggered?.Invoke();
 
-            if (!requireCombatClear)
+            if (!requireCombatClear || encounterCreatures == null || encounterCreatures.Length == 0)
             {
                 StartCoroutine(AutoResolveRoutine());
+                return;
+            }
+
+            for (int i = 0; i < encounterCreatures.Length; i++)
+            {
+                if (encounterCreatures[i] != null)
+                {
+                    encounterCreatures[i].ActivateFromEncounter();
+                }
+            }
+        }
+
+        public void NotifyCreatureDied(CreatureAI creature)
+        {
+            if (isCleared || creature == null) return;
+            _defeated.Add(creature);
+
+            if (encounterCreatures == null || encounterCreatures.Length == 0)
+            {
+                MarkEncounterCleared();
+                return;
+            }
+
+            int total = 0;
+            for (int i = 0; i < encounterCreatures.Length; i++)
+            {
+                if (encounterCreatures[i] != null) total++;
+            }
+
+            if (_defeated.Count >= total)
+            {
+                MarkEncounterCleared();
+            }
+        }
+
+        public void ResetIfUncleared()
+        {
+            if (isCleared) return;
+            isTriggered = false;
+            _defeated.Clear();
+            if (encounterCreatures != null)
+            {
+                for (int i = 0; i < encounterCreatures.Length; i++)
+                {
+                    if (encounterCreatures[i] != null)
+                    {
+                        encounterCreatures[i].ResetCreature();
+                    }
+                }
             }
         }
 
@@ -83,6 +173,10 @@ namespace LastSignal.Missions
             if (isCleared) return;
             isCleared = true;
             OnEncounterCleared?.Invoke();
+            if (requireCombatClear)
+            {
+                SurvivalHUD.Instance?.ShowToast($"AREA SECURED \u2014 {displayName.ToUpperInvariant()}", 3.5f);
+            }
             MissionManager.Instance?.NotifyEncounterCleared(encounterId);
         }
 

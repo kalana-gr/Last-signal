@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using LastSignal.Interaction;
 using LastSignal.Inventory;
+using LastSignal.Missions;
 using LastSignal.Player;
 using LastSignal.World;
 using UnityEngine;
@@ -58,14 +59,23 @@ namespace LastSignal.UI
         [SerializeField] private Text subtitleText;
         [SerializeField] private CanvasGroup hitmarkerGroup;
 
-        [Header("Radiation Alert")]
+        [Header("Radiation Alert & Phase 7 Combat UI")]
         [SerializeField] private CanvasGroup radiationAlertGroup;
         [SerializeField] private Text radiationAlertText;
+        [SerializeField] private CanvasGroup bossBarGroup;
+        [SerializeField] private Text bossNameText;
+        [SerializeField] private Image bossHealthFill;
+        [SerializeField] private Text bossHealthValueText;
+        [SerializeField] private CanvasGroup damageVignetteGroup;
 
-        [Header("Modals & End Screen")]
+        [Header("Modals, Death & End Screen")]
         [SerializeField] private KeypadUI keypadUI;
         [SerializeField] private IslandMapUI islandMapUI;
         [SerializeField] private InventoryUI inventoryUI;
+        [SerializeField] private GameObject deathOverlay;
+        [SerializeField] private Text deathSubtitleText;
+        [SerializeField] private Button checkpointRespawnButton;
+        [SerializeField] private Button landingRespawnButton;
         [SerializeField] private GameObject pauseOverlay;
         [SerializeField] private Text pauseTitleText;
         [SerializeField] private Slider sensitivitySlider;
@@ -92,6 +102,10 @@ namespace LastSignal.UI
         private float _toastDuration = 3.5f;
         private float _subtitleTimer;
         private float _hitmarkerTimer;
+        private float _vignetteAlpha;
+        private Object _activeBossOwner;
+        private Vector3 _checkpointPos;
+        private Quaternion _checkpointRot = Quaternion.identity;
         private float _lastCompassDeg = -999f;
 
         private static readonly string[] Cardinals = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
@@ -103,11 +117,13 @@ namespace LastSignal.UI
         public bool IsKeypadOpen => keypadUI != null && keypadUI.IsOpen;
         public bool IsInventoryOpen => inventoryUI != null && inventoryUI.IsOpen;
         public bool IsMapOpen => islandMapUI != null && islandMapUI.IsOpen;
+        public bool IsDeathScreenOpen => deathOverlay != null && deathOverlay.activeSelf;
         public bool IsEndScreenOpen => endScreenOverlay != null && endScreenOverlay.activeSelf;
         public bool IsAnyModalOpen =>
             IsKeypadOpen ||
             IsInventoryOpen ||
             IsMapOpen ||
+            IsDeathScreenOpen ||
             IsEndScreenOpen ||
             (pauseOverlay != null && pauseOverlay.activeSelf);
 
@@ -131,6 +147,7 @@ namespace LastSignal.UI
             if (survivalSystem != null)
             {
                 survivalSystem.OnStatsChanged += RefreshVitals;
+                survivalSystem.OnDamaged += HandlePlayerDamaged;
                 survivalSystem.OnHazmatChanged += RefreshHazmatBadge;
                 survivalSystem.OnRadiationWarningChanged += RefreshRadiationWarning;
                 survivalSystem.OnPlayerDied += HandlePlayerDied;
@@ -141,8 +158,13 @@ namespace LastSignal.UI
                 playerInventory.OnEquippedWeaponChanged += _ => RefreshEquipmentStrip();
             }
 
+            _checkpointPos = landingSpawnPos;
+            _checkpointRot = Quaternion.identity;
+
             if (resumeButton != null) resumeButton.onClick.AddListener(OnResumeClicked);
             if (respawnButton != null) respawnButton.onClick.AddListener(OnRespawnClicked);
+            if (checkpointRespawnButton != null) checkpointRespawnButton.onClick.AddListener(OnCheckpointRespawnClicked);
+            if (landingRespawnButton != null) landingRespawnButton.onClick.AddListener(OnLandingRespawnClicked);
             if (endContinueButton != null) endContinueButton.onClick.AddListener(OnEndContinueClicked);
             if (endRestartButton != null) endRestartButton.onClick.AddListener(OnEndRestartClicked);
 
@@ -171,7 +193,10 @@ namespace LastSignal.UI
             }
 
             SetPauseMenuVisible(false);
+            if (deathOverlay != null) deathOverlay.SetActive(false);
             if (endScreenOverlay != null) endScreenOverlay.SetActive(false);
+            if (bossBarGroup != null) bossBarGroup.alpha = 0f;
+            if (damageVignetteGroup != null) damageVignetteGroup.alpha = 0f;
             RefreshVitals();
             RefreshTorchBadge(playerController != null && playerController.IsTorchOn);
             RefreshHazmatBadge();
@@ -189,6 +214,7 @@ namespace LastSignal.UI
             if (survivalSystem != null)
             {
                 survivalSystem.OnStatsChanged -= RefreshVitals;
+                survivalSystem.OnDamaged -= HandlePlayerDamaged;
                 survivalSystem.OnHazmatChanged -= RefreshHazmatBadge;
                 survivalSystem.OnRadiationWarningChanged -= RefreshRadiationWarning;
                 survivalSystem.OnPlayerDied -= HandlePlayerDied;
@@ -208,7 +234,40 @@ namespace LastSignal.UI
             UpdateToast();
             UpdateSubtitle();
             UpdateHitmarker();
+            UpdateDamageVignette();
             UpdateRadiationPulse();
+        }
+
+        public void SetCheckpoint(Vector3 pos, float yawDeg)
+        {
+            _checkpointPos = pos;
+            _checkpointRot = Quaternion.Euler(0f, yawDeg, 0f);
+        }
+
+        public void ShowBossHealth(Object owner, string bossName, float currentHp, float maxHp)
+        {
+            if (bossBarGroup == null) return;
+            _activeBossOwner = owner;
+            bossBarGroup.alpha = 1f;
+            if (bossNameText != null) bossNameText.text = (bossName ?? "APEX THREAT").ToUpperInvariant();
+            float frac = Mathf.Clamp01(currentHp / Mathf.Max(1f, maxHp));
+            if (bossHealthFill != null) bossHealthFill.fillAmount = frac;
+            if (bossHealthValueText != null) bossHealthValueText.text = $"{Mathf.CeilToInt(currentHp)} / {Mathf.CeilToInt(maxHp)}";
+        }
+
+        public void HideBossHealth(Object owner)
+        {
+            if (bossBarGroup == null) return;
+            if (_activeBossOwner == null || _activeBossOwner == owner)
+            {
+                _activeBossOwner = null;
+                bossBarGroup.alpha = 0f;
+            }
+        }
+
+        public void FlashDamageVignette(float intensity = 0.85f)
+        {
+            _vignetteAlpha = Mathf.Max(_vignetteAlpha, Mathf.Clamp01(intensity));
         }
 
         public void SyncPauseStateFromModals()
@@ -449,9 +508,32 @@ namespace LastSignal.UI
             }
         }
 
+        private void HandlePlayerDamaged(float amount)
+        {
+            FlashDamageVignette(Mathf.Clamp(amount / 28f, 0.35f, 0.95f));
+        }
+
         private void HandlePlayerDied()
         {
-            SetPauseMenuVisible(true, "DR. CHRIS MERCER \u2014 KIA");
+            if (IsKeypadOpen) keypadUI.Close();
+            if (IsInventoryOpen) inventoryUI.Close();
+            if (IsMapOpen) islandMapUI.Close();
+            SetPauseMenuVisible(false);
+            if (bossBarGroup != null) bossBarGroup.alpha = 0f;
+            _activeBossOwner = null;
+
+            if (deathOverlay != null)
+            {
+                deathOverlay.SetActive(true);
+                if (deathSubtitleText != null)
+                {
+                    deathSubtitleText.text = "Vital telemetry offline. Collected gear, weapons & mission clues are preserved.";
+                }
+            }
+            else
+            {
+                SetPauseMenuVisible(true, "DR. CHRIS MERCER \u2014 KIA");
+            }
             SyncPauseStateFromModals();
         }
 
@@ -537,6 +619,18 @@ namespace LastSignal.UI
             hitmarkerGroup.alpha = Mathf.Clamp01(_hitmarkerTimer / 0.16f);
         }
 
+        private void UpdateDamageVignette()
+        {
+            if (damageVignetteGroup == null) return;
+            _vignetteAlpha = Mathf.MoveTowards(_vignetteAlpha, 0f, Time.unscaledDeltaTime * 2.1f);
+            float lowHpFloor = 0f;
+            if (survivalSystem != null && !survivalSystem.IsDead && survivalSystem.Health < 25f)
+            {
+                lowHpFloor = 0.22f + 0.14f * Mathf.Sin(Time.unscaledTime * 4.5f);
+            }
+            damageVignetteGroup.alpha = Mathf.Clamp01(Mathf.Max(_vignetteAlpha, lowHpFloor));
+        }
+
         private void UpdateRadiationPulse()
         {
             if (radiationAlertGroup == null || survivalSystem == null) return;
@@ -562,8 +656,36 @@ namespace LastSignal.UI
         {
             SetPauseMenuVisible(false);
             if (survivalSystem != null) survivalSystem.RespawnReset();
+            ResetUnfinishedEncounters();
             if (playerController != null) playerController.RespawnAt(landingSpawnPos, Quaternion.identity);
             SyncPauseStateFromModals();
+        }
+
+        private void OnCheckpointRespawnClicked()
+        {
+            if (deathOverlay != null) deathOverlay.SetActive(false);
+            SetPauseMenuVisible(false);
+            if (survivalSystem != null) survivalSystem.RespawnAtCheckpointReset();
+            ResetUnfinishedEncounters();
+            if (playerController != null) playerController.RespawnAt(_checkpointPos, _checkpointRot);
+            SyncPauseStateFromModals();
+            ShowToast("RESPAWNED AT CHECKPOINT \u2014 GEAR & CLUES PRESERVED", 3.5f);
+        }
+
+        private void OnLandingRespawnClicked()
+        {
+            if (deathOverlay != null) deathOverlay.SetActive(false);
+            OnRespawnClicked();
+            ShowToast("RESPAWNED AT LANDING CLEARING \u2014 GEAR & CLUES PRESERVED", 3.5f);
+        }
+
+        private static void ResetUnfinishedEncounters()
+        {
+            EncounterZoneHook[] hooks = Object.FindObjectsByType<EncounterZoneHook>();
+            for (int i = 0; i < hooks.Length; i++)
+            {
+                if (hooks[i] != null) hooks[i].ResetIfUncleared();
+            }
         }
 
         private void OnEndContinueClicked()

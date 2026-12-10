@@ -131,7 +131,7 @@ namespace LastSignal.Editor
         /// Aligns the ModelImporter's HumanDescription skeleton rotations to a clean world T-Pose
         /// so neither Tripo3D's 60deg A-pose nor Mixamo's Frame-0 mid-action pose distorts muscle retargeting.
         /// </summary>
-        private static void EnforceTPoseOnModelImporter(ModelImporter importer, string fbxPath, string label)
+        public static void EnforceTPoseOnModelImporter(ModelImporter importer, string fbxPath, string label)
         {
             HumanDescription hd = importer.humanDescription;
             if (hd.human == null || hd.human.Length == 0 || hd.skeleton == null || hd.skeleton.Length == 0)
@@ -704,7 +704,7 @@ namespace LastSignal.Editor
             tOut.duration = 0.12f;
         }
 
-        private static Avatar LoadAvatarAtPath(string assetPath)
+        public static Avatar LoadAvatarAtPath(string assetPath)
         {
             foreach (Object obj in AssetDatabase.LoadAllAssetsAtPath(assetPath))
             {
@@ -713,7 +713,7 @@ namespace LastSignal.Editor
             return null;
         }
 
-        private static AnimationClip LoadClipAtPath(string assetPath)
+        public static AnimationClip LoadClipAtPath(string assetPath)
         {
             foreach (Object obj in AssetDatabase.LoadAllAssetsAtPath(assetPath))
             {

@@ -21,6 +21,10 @@ namespace LastSignal.Player
         [SerializeField] private Renderer flashlightLensRenderer;
         [SerializeField] private Light torchLight;
         [SerializeField] private GameObject knifeModel;
+        [SerializeField] private GameObject pistolModel;
+        [SerializeField] private Transform pistolMuzzle;
+        [SerializeField] private GameObject rifleModel;
+        [SerializeField] private Transform rifleMuzzle;
 
         [Header("Left-Arm Flashlight IK Tuning")]
         [SerializeField] private float blendSpeed = 7.5f;
@@ -49,6 +53,21 @@ namespace LastSignal.Player
             flashlightLensRenderer = lensRenderer;
             torchLight = lightComp;
             knifeModel = knife;
+        }
+
+        public void WireFirearms(GameObject pistol, Transform pMuzzle, GameObject rifle, Transform rMuzzle)
+        {
+            pistolModel = pistol;
+            pistolMuzzle = pMuzzle;
+            rifleModel = rifle;
+            rifleMuzzle = rMuzzle;
+        }
+
+        public Transform GetActiveMuzzle(WeaponSlot slot)
+        {
+            if (slot == WeaponSlot.Pistol && pistolMuzzle != null) return pistolMuzzle;
+            if (slot == WeaponSlot.Rifle && rifleMuzzle != null) return rifleMuzzle;
+            return null;
         }
 
         private void Awake()
@@ -190,10 +209,23 @@ namespace LastSignal.Player
                 }
             }
 
-            bool showKnife = inventory != null && inventory.EquippedWeapon == WeaponSlot.Knife;
+            WeaponSlot equipped = inventory != null ? inventory.EquippedWeapon : WeaponSlot.None;
+            bool showKnife = equipped == WeaponSlot.Knife;
             if (knifeModel != null && knifeModel.activeSelf != showKnife)
             {
                 knifeModel.SetActive(showKnife);
+            }
+
+            bool showPistol = equipped == WeaponSlot.Pistol;
+            if (pistolModel != null && pistolModel.activeSelf != showPistol)
+            {
+                pistolModel.SetActive(showPistol);
+            }
+
+            bool showRifle = equipped == WeaponSlot.Rifle;
+            if (rifleModel != null && rifleModel.activeSelf != showRifle)
+            {
+                rifleModel.SetActive(showRifle);
             }
         }
 

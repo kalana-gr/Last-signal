@@ -37,8 +37,12 @@ namespace LastSignal.Player
 
         private CharacterController _cc;
         private Vector3 _velocity;
+        private Vector3 _knockbackHoriz;
+        private bool _knockbackAirborne;
+        private float _knockbackAirTime;
         private float _animSpeed;
         private bool _isTorchOn;
+        private bool _isAiming;
         private bool _isPaused;
         private bool _isDead;
         private float _interactCooldown;
@@ -52,9 +56,11 @@ namespace LastSignal.Player
         private static readonly int HashIsTorchOn = Animator.StringToHash("IsTorchOn");
         private static readonly int HashAttackMelee = Animator.StringToHash("AttackMelee");
         private static readonly int HashAttackUnarmed = Animator.StringToHash("AttackUnarmed");
+        private static readonly int HashFireRifle = Animator.StringToHash("FireRifle");
 
         public PlayerMoveMode CurrentMoveMode { get; private set; } = PlayerMoveMode.Idle;
         public bool IsTorchOn => _isTorchOn;
+        public bool IsAiming => _isAiming;
         public bool IsPaused => _isPaused;
         public bool IsDead => _isDead;
 
@@ -70,6 +76,7 @@ namespace LastSignal.Player
         public void SetPaused(bool paused)
         {
             _isPaused = paused;
+            if (paused) _isAiming = false;
             if (cameraRig != null)
             {
                 cameraRig.SetPaused(paused);
@@ -77,6 +84,34 @@ namespace LastSignal.Player
             if (paused)
             {
                 CurrentMoveMode = PlayerMoveMode.Idle;
+            }
+        }
+
+        public void SetAiming(bool aiming)
+        {
+            _isAiming = aiming && !_isPaused && !_isDead;
+            cameraRig?.SetAiming(_isAiming);
+        }
+
+        public void ApplyKnockback(Vector3 launchVelocity)
+        {
+            if (_isDead) return;
+            Vector3 horiz = new Vector3(launchVelocity.x, 0f, launchVelocity.z);
+            _knockbackHoriz += horiz;
+            if (_knockbackHoriz.magnitude > 16f)
+            {
+                _knockbackHoriz = _knockbackHoriz.normalized * 16f;
+            }
+            _velocity.y = Mathf.Max(_velocity.y, launchVelocity.y);
+            _knockbackAirborne = launchVelocity.y > 2.2f || horiz.magnitude > 4.0f;
+            _knockbackAirTime = 0f;
+        }
+
+        public void TriggerFireAnimation()
+        {
+            if (animator != null && !_isDead)
+            {
+                animator.SetTrigger(HashFireRifle);
             }
         }
 
@@ -132,6 +167,10 @@ namespace LastSignal.Player
             _cc.enabled = false;
             transform.SetPositionAndRotation(worldPos, worldRot);
             _velocity = Vector3.zero;
+            _knockbackHoriz = Vector3.zero;
+            _knockbackAirborne = false;
+            _knockbackAirTime = 0f;
+            _isAiming = false;
             _animSpeed = 0f;
             _cc.enabled = wasEnabled;
 
@@ -247,8 +286,8 @@ namespace LastSignal.Player
             bool sprintHeld = (Keyboard.current != null && Keyboard.current.leftShiftKey.isPressed)
                            || (Gamepad.current != null && Gamepad.current.leftStickButton.isPressed);
 
-            bool isSprinting = hasMove && sprintHeld;
-            float targetMoveSpeed = !hasMove ? 0f : (isSprinting ? sprintSpeed : walkSpeed);
+            bool isSprinting = hasMove && sprintHeld && !_isAiming;
+            float targetMoveSpeed = !hasMove ? 0f : (_isAiming ? walkSpeed * 0.85f : (isSprinting ? sprintSpeed : walkSpeed));
             CurrentMoveMode = !hasMove ? PlayerMoveMode.Idle : (isSprinting ? PlayerMoveMode.Sprinting : PlayerMoveMode.Walking);
 
             Vector3 fwd = cameraRig != null ? cameraRig.CameraForwardFlat : transform.forward;
@@ -256,13 +295,18 @@ namespace LastSignal.Player
             Vector3 moveDir = (fwd * moveInput.y + right * moveInput.x);
             if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
 
-            if (hasMove && moveDir.sqrMagnitude > 0.001f)
+            if (_isAiming && fwd.sqrMagnitude > 0.001f)
+            {
+                Quaternion aimRot = Quaternion.LookRotation(fwd, Vector3.up);
+                transform.rotation = Quaternion.Slerp(transform.rotation, aimRot, 1f - Mathf.Exp(-turnSmoothSpeed * 1.4f * Time.deltaTime));
+            }
+            else if (hasMove && moveDir.sqrMagnitude > 0.001f)
             {
                 Quaternion targetRot = Quaternion.LookRotation(moveDir, Vector3.up);
                 transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp(-turnSmoothSpeed * Time.deltaTime));
             }
 
-            if (_cc.isGrounded && _velocity.y < 0f)
+            if (_cc.isGrounded && _velocity.y < 0f && !_knockbackAirborne)
             {
                 _velocity.y = -2.2f;
             }
@@ -279,8 +323,21 @@ namespace LastSignal.Player
             }
 
             _velocity.y += gravity * Time.deltaTime;
-            Vector3 motion = moveDir * targetMoveSpeed + new Vector3(0f, _velocity.y, 0f);
+            Vector3 motion = moveDir * targetMoveSpeed + _knockbackHoriz + new Vector3(0f, _velocity.y, 0f);
             _cc.Move(motion * Time.deltaTime);
+
+            float drag = _cc.isGrounded ? 11f : 1.8f;
+            _knockbackHoriz = Vector3.Lerp(_knockbackHoriz, Vector3.zero, 1f - Mathf.Exp(-drag * Time.deltaTime));
+            if (_knockbackAirborne)
+            {
+                _knockbackAirTime += Time.deltaTime;
+                if (_cc.isGrounded && _knockbackAirTime > 0.25f)
+                {
+                    _knockbackAirborne = false;
+                    GetComponent<PlayerSurvivalSystem>()?.TakeDamage(6f, triggerHitAnim: false);
+                    cameraRig?.TriggerScreenShake(0.20f, 0.25f);
+                }
+            }
 
             float targetNormSpeed = !hasMove ? 0f : (isSprinting ? 1.0f : 0.5f);
             UpdateAnimator(targetNormSpeed);

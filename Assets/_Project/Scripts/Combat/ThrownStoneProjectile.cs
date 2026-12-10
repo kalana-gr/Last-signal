@@ -84,7 +84,7 @@ namespace LastSignal.Combat
             if (hp == null) hp = hit.collider.GetComponentInParent<HealthComponent>();
             if (hp != null && !hp.IsDead)
             {
-                hp.TakeDamage(_damage, _owner);
+                hp.TakeDamage(_damage, _owner, DamageType.Stone, hit.point, _velocity.normalized);
                 SurvivalHUD.Instance?.FlashHitmarker(hp.IsDead);
             }
             Destroy(gameObject);
