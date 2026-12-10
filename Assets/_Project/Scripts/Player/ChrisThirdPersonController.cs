@@ -1,0 +1,279 @@
+using LastSignal.Interaction;
+using LastSignal.UI;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace LastSignal.Player
+{
+    public enum PlayerMoveMode
+    {
+        Idle,
+        Walking,
+        Sprinting
+    }
+
+    /// <summary>
+    /// Playable third-person character controller for Dr. Chris Mercer built on CharacterController
+    /// and Unity's active Input System.
+    /// </summary>
+    [RequireComponent(typeof(CharacterController))]
+    public class ChrisThirdPersonController : MonoBehaviour
+    {
+        [Header("Movement")]
+        [SerializeField] private float walkSpeed = 2.6f;
+        [SerializeField] private float sprintSpeed = 5.6f;
+        [SerializeField] private float jumpHeight = 1.25f;
+        [SerializeField] private float gravity = -20f;
+        [SerializeField] private float turnSmoothSpeed = 12f;
+
+        [Header("References")]
+        [SerializeField] private Animator animator;
+        [SerializeField] private ThirdPersonCameraRig cameraRig;
+        [SerializeField] private PlayerInteractor interactor;
+        [SerializeField] private Light torchLight;
+
+        private CharacterController _cc;
+        private Vector3 _velocity;
+        private float _animSpeed;
+        private bool _isTorchOn;
+        private bool _isPaused;
+        private bool _isDead;
+        private float _interactCooldown;
+
+        private static readonly int HashSpeed = Animator.StringToHash("Speed");
+        private static readonly int HashIsGrounded = Animator.StringToHash("IsGrounded");
+        private static readonly int HashJump = Animator.StringToHash("Jump");
+        private static readonly int HashInteract = Animator.StringToHash("Interact");
+        private static readonly int HashHit = Animator.StringToHash("Hit");
+        private static readonly int HashIsDead = Animator.StringToHash("IsDead");
+
+        public PlayerMoveMode CurrentMoveMode { get; private set; } = PlayerMoveMode.Idle;
+        public bool IsTorchOn => _isTorchOn;
+        public bool IsPaused => _isPaused;
+
+        public void WireReferences(Animator anim, ThirdPersonCameraRig rig, PlayerInteractor playerInteractor, Light torch)
+        {
+            animator = anim;
+            cameraRig = rig;
+            interactor = playerInteractor;
+            torchLight = torch;
+        }
+
+        public void SetPaused(bool paused)
+        {
+            _isPaused = paused;
+            if (cameraRig != null)
+            {
+                cameraRig.SetPaused(paused);
+            }
+            if (paused)
+            {
+                CurrentMoveMode = PlayerMoveMode.Idle;
+            }
+        }
+
+        public void TriggerInteractAnimation()
+        {
+            if (animator != null && !_isDead)
+            {
+                animator.SetTrigger(HashInteract);
+            }
+        }
+
+        public void TriggerHitAnimation()
+        {
+            if (animator != null && !_isDead)
+            {
+                animator.SetTrigger(HashHit);
+            }
+        }
+
+        public void SetDeadState(bool dead)
+        {
+            _isDead = dead;
+            if (animator != null)
+            {
+                animator.SetBool(HashIsDead, dead);
+            }
+            if (dead)
+            {
+                CurrentMoveMode = PlayerMoveMode.Idle;
+                SetPaused(true);
+            }
+        }
+
+        public void RespawnAt(Vector3 worldPos, Quaternion worldRot)
+        {
+            bool wasEnabled = _cc.enabled;
+            _cc.enabled = false;
+            transform.SetPositionAndRotation(worldPos, worldRot);
+            _velocity = Vector3.zero;
+            _animSpeed = 0f;
+            _cc.enabled = wasEnabled;
+
+            SetDeadState(false);
+            SetPaused(false);
+            if (cameraRig != null)
+            {
+                cameraRig.SnapBehindTarget();
+            }
+        }
+
+        private void Awake()
+        {
+            _cc = GetComponent<CharacterController>();
+            if (animator == null) animator = GetComponentInChildren<Animator>();
+            if (interactor == null) interactor = GetComponent<PlayerInteractor>();
+            if (cameraRig == null && Camera.main != null) cameraRig = Camera.main.GetComponent<ThirdPersonCameraRig>();
+            if (animator != null) animator.applyRootMotion = false;
+            if (torchLight != null) torchLight.enabled = _isTorchOn;
+        }
+
+        private void Update()
+        {
+            HandleSystemShortcuts();
+
+            if (_isPaused || _isDead)
+            {
+                ApplyGravityOnly();
+                UpdateAnimator(0f);
+                return;
+            }
+
+            if (Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame)
+            {
+                ToggleTorch();
+            }
+
+            if (_interactCooldown > 0f) _interactCooldown -= Time.deltaTime;
+            bool interactPressed = (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+                                || (Gamepad.current != null && Gamepad.current.buttonNorth.wasPressedThisFrame);
+            if (interactPressed && _interactCooldown <= 0f && interactor != null)
+            {
+                if (interactor.TryInteract())
+                {
+                    _interactCooldown = 0.25f;
+                }
+            }
+
+            HandleLocomotion();
+            AimTorch();
+        }
+
+        private void HandleSystemShortcuts()
+        {
+            bool escPressed = Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
+            if (escPressed && !_isDead)
+            {
+                SetPaused(!_isPaused);
+                if (SurvivalHUD.Instance != null)
+                {
+                    SurvivalHUD.Instance.SetPauseMenuVisible(_isPaused);
+                }
+            }
+        }
+
+        private void HandleLocomotion()
+        {
+            Vector2 moveInput = ReadMoveInput();
+            bool hasMove = moveInput.sqrMagnitude > 0.01f;
+            bool sprintHeld = (Keyboard.current != null && Keyboard.current.leftShiftKey.isPressed)
+                           || (Gamepad.current != null && Gamepad.current.leftStickButton.isPressed);
+
+            bool isSprinting = hasMove && sprintHeld;
+            float targetMoveSpeed = !hasMove ? 0f : (isSprinting ? sprintSpeed : walkSpeed);
+            CurrentMoveMode = !hasMove ? PlayerMoveMode.Idle : (isSprinting ? PlayerMoveMode.Sprinting : PlayerMoveMode.Walking);
+
+            Vector3 fwd = cameraRig != null ? cameraRig.CameraForwardFlat : transform.forward;
+            Vector3 right = cameraRig != null ? cameraRig.CameraRightFlat : transform.right;
+            Vector3 moveDir = (fwd * moveInput.y + right * moveInput.x);
+            if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
+
+            if (hasMove && moveDir.sqrMagnitude > 0.001f)
+            {
+                Quaternion targetRot = Quaternion.LookRotation(moveDir, Vector3.up);
+                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp(-turnSmoothSpeed * Time.deltaTime));
+            }
+
+            if (_cc.isGrounded && _velocity.y < 0f)
+            {
+                _velocity.y = -2.2f;
+            }
+
+            bool jumpPressed = (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
+                            || (Gamepad.current != null && Gamepad.current.buttonSouth.wasPressedThisFrame);
+            if (_cc.isGrounded && jumpPressed)
+            {
+                _velocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
+                if (animator != null)
+                {
+                    animator.SetTrigger(HashJump);
+                }
+            }
+
+            _velocity.y += gravity * Time.deltaTime;
+            Vector3 motion = moveDir * targetMoveSpeed + new Vector3(0f, _velocity.y, 0f);
+            _cc.Move(motion * Time.deltaTime);
+
+            float targetNormSpeed = !hasMove ? 0f : (isSprinting ? 1.0f : 0.5f);
+            UpdateAnimator(targetNormSpeed);
+        }
+
+        private void ApplyGravityOnly()
+        {
+            if (_cc.isGrounded && _velocity.y < 0f) _velocity.y = -2.0f;
+            _velocity.y += gravity * Time.deltaTime;
+            _cc.Move(new Vector3(0f, _velocity.y, 0f) * Time.deltaTime);
+        }
+
+        private void UpdateAnimator(float targetNormSpeed)
+        {
+            if (animator == null) return;
+            _animSpeed = Mathf.Lerp(_animSpeed, targetNormSpeed, 1f - Mathf.Exp(-10f * Time.deltaTime));
+            animator.SetFloat(HashSpeed, _animSpeed);
+            animator.SetBool(HashIsGrounded, _cc.isGrounded);
+        }
+
+        private void ToggleTorch()
+        {
+            _isTorchOn = !_isTorchOn;
+            if (torchLight != null)
+            {
+                torchLight.enabled = _isTorchOn;
+            }
+            if (SurvivalHUD.Instance != null)
+            {
+                SurvivalHUD.Instance.RefreshTorchBadge(_isTorchOn);
+            }
+        }
+
+        private void AimTorch()
+        {
+            if (torchLight == null || !_isTorchOn || cameraRig == null) return;
+            Quaternion aim = Quaternion.Euler(cameraRig.Pitch, cameraRig.Yaw, 0f);
+            torchLight.transform.rotation = Quaternion.Slerp(
+                torchLight.transform.rotation,
+                aim,
+                1f - Mathf.Exp(-14f * Time.deltaTime));
+        }
+
+        private static Vector2 ReadMoveInput()
+        {
+            Vector2 move = Vector2.zero;
+            if (Keyboard.current != null)
+            {
+                if (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed) move.y += 1f;
+                if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed) move.y -= 1f;
+                if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) move.x += 1f;
+                if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) move.x -= 1f;
+            }
+            if (Gamepad.current != null)
+            {
+                Vector2 stick = Gamepad.current.leftStick.ReadValue();
+                if (stick.sqrMagnitude > 0.04f) move += stick;
+            }
+            if (move.sqrMagnitude > 1f) move.Normalize();
+            return move;
+        }
+    }
+}
