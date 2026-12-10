@@ -1,16 +1,18 @@
 using System.Collections.Generic;
 using LastSignal.Interaction;
+using LastSignal.Inventory;
 using LastSignal.Player;
 using LastSignal.World;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 namespace LastSignal.UI
 {
     /// <summary>
-    /// Dark minimalist HUD driving Health/Hunger bars, Torch & Hazmat badges,
-    /// top compass strip, queued DiscoveryZone banners, [E] interaction prompts,
-    /// Radiation warning alert, and the Esc Pause/Respawn overlay.
+    /// Dark minimalist HUD driving Health/Hunger bars, Torch & Hazmat badges, compact weapon/supply bar,
+    /// top compass strip, Objective Tracker, narrative subtitles, queued DiscoveryZone banners,
+    /// [E] interaction prompts, Radiation warning alert, modal routing (Keypad/Inventory/Map), and End Screen.
     /// </summary>
     public class SurvivalHUD : MonoBehaviour
     {
@@ -19,11 +21,12 @@ namespace LastSignal.UI
         [Header("Player & Camera")]
         [SerializeField] private ChrisThirdPersonController playerController;
         [SerializeField] private PlayerSurvivalSystem survivalSystem;
+        [SerializeField] private PlayerInventory playerInventory;
         [SerializeField] private PlayerInteractor playerInteractor;
         [SerializeField] private ThirdPersonCameraRig cameraRig;
         [SerializeField] private Vector3 landingSpawnPos = new Vector3(600f, 18.1f, 170f);
 
-        [Header("Bottom-Left Vitals")]
+        [Header("Bottom-Left Vitals & Equipment")]
         [SerializeField] private Image healthFill;
         [SerializeField] private Text healthValueText;
         [SerializeField] private Image hungerFill;
@@ -32,30 +35,46 @@ namespace LastSignal.UI
         [SerializeField] private Text torchBadgeText;
         [SerializeField] private Image hazmatBadgeBg;
         [SerializeField] private Text hazmatBadgeText;
+        [SerializeField] private Image[] weaponSlotBgs;
+        [SerializeField] private Text[] weaponSlotTexts;
+        [SerializeField] private Text quickFoodText;
+        [SerializeField] private Text quickKeysHintText;
 
-        [Header("Top Compass & Discovery")]
+        [Header("Top Compass, Objective Tracker & Discovery")]
         [SerializeField] private Text compassHeadingText;
+        [SerializeField] private GameObject objectivePanel;
+        [SerializeField] private Text objectiveHeaderText;
+        [SerializeField] private Text objectiveBodyText;
         [SerializeField] private CanvasGroup discoveryBannerGroup;
         [SerializeField] private Text discoveryTitleText;
         [SerializeField] private Text discoverySubtitleText;
 
-        [Header("Center Prompt & Toast")]
+        [Header("Center Prompt, Toast & Subtitle")]
         [SerializeField] private GameObject interactPromptGroup;
         [SerializeField] private Text interactPromptText;
         [SerializeField] private CanvasGroup toastGroup;
         [SerializeField] private Text toastText;
+        [SerializeField] private CanvasGroup subtitleGroup;
+        [SerializeField] private Text subtitleText;
 
         [Header("Radiation Alert")]
         [SerializeField] private CanvasGroup radiationAlertGroup;
         [SerializeField] private Text radiationAlertText;
 
-        [Header("Pause / Respawn Overlay")]
+        [Header("Modals & End Screen")]
+        [SerializeField] private KeypadUI keypadUI;
+        [SerializeField] private IslandMapUI islandMapUI;
+        [SerializeField] private InventoryUI inventoryUI;
         [SerializeField] private GameObject pauseOverlay;
         [SerializeField] private Text pauseTitleText;
         [SerializeField] private Slider sensitivitySlider;
         [SerializeField] private Text sensitivityValueText;
         [SerializeField] private Button resumeButton;
         [SerializeField] private Button respawnButton;
+        [SerializeField] private GameObject endScreenOverlay;
+        [SerializeField] private Text endStatsText;
+        [SerializeField] private Button endContinueButton;
+        [SerializeField] private Button endRestartButton;
 
         private struct BannerEntry
         {
@@ -70,9 +89,25 @@ namespace LastSignal.UI
         private bool _bannerActive;
         private float _toastTimer;
         private float _toastDuration = 3.5f;
+        private float _subtitleTimer;
         private float _lastCompassDeg = -999f;
 
         private static readonly string[] Cardinals = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+
+        public KeypadUI KeypadUI => keypadUI;
+        public IslandMapUI IslandMapUI => islandMapUI;
+        public InventoryUI InventoryUI => inventoryUI;
+
+        public bool IsKeypadOpen => keypadUI != null && keypadUI.IsOpen;
+        public bool IsInventoryOpen => inventoryUI != null && inventoryUI.IsOpen;
+        public bool IsMapOpen => islandMapUI != null && islandMapUI.IsOpen;
+        public bool IsEndScreenOpen => endScreenOverlay != null && endScreenOverlay.activeSelf;
+        public bool IsAnyModalOpen =>
+            IsKeypadOpen ||
+            IsInventoryOpen ||
+            IsMapOpen ||
+            IsEndScreenOpen ||
+            (pauseOverlay != null && pauseOverlay.activeSelf);
 
         private void Awake()
         {
@@ -86,6 +121,11 @@ namespace LastSignal.UI
 
         private void Start()
         {
+            if (playerInventory == null && playerController != null)
+            {
+                playerInventory = playerController.GetComponent<PlayerInventory>();
+            }
+
             if (survivalSystem != null)
             {
                 survivalSystem.OnStatsChanged += RefreshVitals;
@@ -93,15 +133,17 @@ namespace LastSignal.UI
                 survivalSystem.OnRadiationWarningChanged += RefreshRadiationWarning;
                 survivalSystem.OnPlayerDied += HandlePlayerDied;
             }
+            if (playerInventory != null)
+            {
+                playerInventory.OnInventoryChanged += RefreshEquipmentStrip;
+                playerInventory.OnEquippedWeaponChanged += _ => RefreshEquipmentStrip();
+            }
 
-            if (resumeButton != null)
-            {
-                resumeButton.onClick.AddListener(OnResumeClicked);
-            }
-            if (respawnButton != null)
-            {
-                respawnButton.onClick.AddListener(OnRespawnClicked);
-            }
+            if (resumeButton != null) resumeButton.onClick.AddListener(OnResumeClicked);
+            if (respawnButton != null) respawnButton.onClick.AddListener(OnRespawnClicked);
+            if (endContinueButton != null) endContinueButton.onClick.AddListener(OnEndContinueClicked);
+            if (endRestartButton != null) endRestartButton.onClick.AddListener(OnEndRestartClicked);
+
             if (sensitivitySlider != null)
             {
                 if (cameraRig != null)
@@ -127,12 +169,15 @@ namespace LastSignal.UI
             }
 
             SetPauseMenuVisible(false);
+            if (endScreenOverlay != null) endScreenOverlay.SetActive(false);
             RefreshVitals();
             RefreshTorchBadge(playerController != null && playerController.IsTorchOn);
             RefreshHazmatBadge();
+            RefreshEquipmentStrip();
             RefreshRadiationWarning(survivalSystem != null && survivalSystem.ShowRadiationWarning);
             if (discoveryBannerGroup != null) discoveryBannerGroup.alpha = 0f;
             if (toastGroup != null) toastGroup.alpha = 0f;
+            if (subtitleGroup != null) subtitleGroup.alpha = 0f;
             if (interactPromptGroup != null) interactPromptGroup.SetActive(false);
         }
 
@@ -145,6 +190,10 @@ namespace LastSignal.UI
                 survivalSystem.OnRadiationWarningChanged -= RefreshRadiationWarning;
                 survivalSystem.OnPlayerDied -= HandlePlayerDied;
             }
+            if (playerInventory != null)
+            {
+                playerInventory.OnInventoryChanged -= RefreshEquipmentStrip;
+            }
             if (Instance == this) Instance = null;
         }
 
@@ -154,7 +203,78 @@ namespace LastSignal.UI
             UpdateInteractionPrompt();
             UpdateDiscoveryBanner();
             UpdateToast();
+            UpdateSubtitle();
             UpdateRadiationPulse();
+        }
+
+        public void SyncPauseStateFromModals()
+        {
+            bool anyOpen = IsAnyModalOpen;
+            if (playerController != null)
+            {
+                playerController.SetPaused(anyOpen);
+            }
+            else
+            {
+                Cursor.lockState = anyOpen ? CursorLockMode.None : CursorLockMode.Locked;
+                Cursor.visible = anyOpen;
+            }
+        }
+
+        public void ToggleInventory()
+        {
+            if (inventoryUI == null) return;
+            if (inventoryUI.IsOpen)
+            {
+                inventoryUI.Close();
+                return;
+            }
+            if (islandMapUI != null && islandMapUI.IsOpen) islandMapUI.Close();
+            if (pauseOverlay != null && pauseOverlay.activeSelf) pauseOverlay.SetActive(false);
+            inventoryUI.Open();
+        }
+
+        public void ToggleMap()
+        {
+            if (islandMapUI == null) return;
+            if (islandMapUI.IsOpen)
+            {
+                islandMapUI.Close();
+                return;
+            }
+            if (inventoryUI != null && inventoryUI.IsOpen) inventoryUI.Close();
+            if (pauseOverlay != null && pauseOverlay.activeSelf) pauseOverlay.SetActive(false);
+            islandMapUI.Open();
+        }
+
+        public void HandleEscapeKey()
+        {
+            if (IsKeypadOpen)
+            {
+                keypadUI.Close();
+            }
+            else if (IsInventoryOpen)
+            {
+                inventoryUI.Close();
+            }
+            else if (IsMapOpen)
+            {
+                islandMapUI.Close();
+            }
+            else
+            {
+                bool nextPause = pauseOverlay == null || !pauseOverlay.activeSelf;
+                SetPauseMenuVisible(nextPause);
+            }
+            SyncPauseStateFromModals();
+        }
+
+        public void SetObjectiveDisplay(string header, string body)
+        {
+            if (objectivePanel != null) objectivePanel.SetActive(true);
+            if (objectiveHeaderText != null) objectiveHeaderText.text = header ?? string.Empty;
+            if (objectiveBodyText != null) objectiveBodyText.text = body ?? string.Empty;
+            islandMapUI?.SetMissionHeader(header, body);
         }
 
         public void ShowDiscovery(string title, string subtitle = "LOCATION DISCOVERED", float duration = 3.5f)
@@ -176,16 +296,54 @@ namespace LastSignal.UI
             toastGroup.alpha = 1f;
         }
 
+        public void ShowSubtitle(string line, float duration = 5.0f)
+        {
+            if (subtitleText == null || subtitleGroup == null || string.IsNullOrEmpty(line)) return;
+            subtitleText.text = line;
+            _subtitleTimer = Mathf.Max(1.0f, duration);
+            subtitleGroup.alpha = 1f;
+        }
+
+        public void ShowEndingScreen(float elapsedSeconds, int discoveredCount, int totalZones)
+        {
+            if (IsKeypadOpen) keypadUI.Close();
+            if (IsInventoryOpen) inventoryUI.Close();
+            if (IsMapOpen) islandMapUI.Close();
+            SetPauseMenuVisible(false);
+
+            if (endScreenOverlay != null) endScreenOverlay.SetActive(true);
+            if (endStatsText != null)
+            {
+                int totalSec = Mathf.Max(0, Mathf.FloorToInt(elapsedSeconds));
+                int mins = totalSec / 60;
+                int secs = totalSec % 60;
+                int hp = survivalSystem != null ? Mathf.CeilToInt(survivalSystem.Health) : 100;
+                endStatsText.text =
+                    $"SOS CARRIER LOCKED ONTO RESCUE FREQUENCY\n" +
+                    $"SIGNAL SOURCE: OUTPOST-09 KORA ATOLL\n\n" +
+                    $"Elapsed Survival Time : {mins:00}:{secs:00}\n" +
+                    $"Locations Discovered  : {discoveredCount} / {totalZones}\n" +
+                    $"Dr. Chris Mercer HP   : {hp}%\n" +
+                    $"Evacuation Status     : COAST GUARD DISPATCHED";
+            }
+            SyncPauseStateFromModals();
+        }
+
         public void RefreshTorchBadge(bool isOn)
         {
+            bool hasTorch = playerInventory == null || playerInventory.HasItem(ItemId.Torch);
             if (torchBadgeBg != null)
             {
-                torchBadgeBg.color = isOn ? new Color(0.88f, 0.64f, 0.16f, 0.90f) : new Color(0.11f, 0.13f, 0.16f, 0.85f);
+                torchBadgeBg.color = !hasTorch
+                    ? new Color(0.11f, 0.13f, 0.16f, 0.72f)
+                    : (isOn ? new Color(0.88f, 0.64f, 0.16f, 0.90f) : new Color(0.11f, 0.13f, 0.16f, 0.85f));
             }
             if (torchBadgeText != null)
             {
-                torchBadgeText.text = isOn ? "TORCH [F] ON" : "TORCH [F] OFF";
-                torchBadgeText.color = isOn ? new Color(0.08f, 0.08f, 0.09f, 1f) : new Color(0.74f, 0.78f, 0.82f, 1f);
+                torchBadgeText.text = !hasTorch ? "TORCH [LOCKED]" : (isOn ? "TORCH [F] ON" : "TORCH [F] OFF");
+                torchBadgeText.color = !hasTorch
+                    ? new Color(0.48f, 0.52f, 0.56f, 1f)
+                    : (isOn ? new Color(0.08f, 0.08f, 0.09f, 1f) : new Color(0.74f, 0.78f, 0.82f, 1f));
             }
         }
 
@@ -197,6 +355,50 @@ namespace LastSignal.UI
             {
                 bool dead = survivalSystem != null && survivalSystem.IsDead;
                 resumeButton.gameObject.SetActive(!dead);
+            }
+        }
+
+        private void RefreshEquipmentStrip()
+        {
+            if (playerInventory == null) return;
+
+            RefreshTorchBadge(playerController != null && playerController.IsTorchOn);
+
+            WeaponSlot eq = playerInventory.EquippedWeapon;
+            UpdateQuickSlot(0, ItemId.SurvivalKnife, eq == WeaponSlot.Knife, "[1] KNIFE");
+            UpdateQuickSlot(1, ItemId.Pistol9mm, eq == WeaponSlot.Pistol, $"[2] PISTOL ({playerInventory.GetCount(ItemId.PistolAmmo)})");
+            UpdateQuickSlot(2, ItemId.HuntingRifle, eq == WeaponSlot.Rifle, $"[3] RIFLE ({playerInventory.GetCount(ItemId.RifleAmmo)})");
+
+            if (quickFoodText != null)
+            {
+                int food = playerInventory.GetCount(ItemId.CannedFood);
+                quickFoodText.text = $"[Q] FOOD x{food}";
+                quickFoodText.color = food > 0 ? new Color(0.95f, 0.76f, 0.34f, 1f) : new Color(0.48f, 0.52f, 0.56f, 1f);
+            }
+
+            if (quickKeysHintText != null)
+            {
+                int circ = playerInventory.GetCount(ItemId.CircuitComponent);
+                int batt = playerInventory.GetCount(ItemId.IndustrialBattery);
+                quickKeysHintText.text = $"[TAB] BAG   [M] MAP   |   PARTS: {circ}C / {batt}B";
+            }
+        }
+
+        private void UpdateQuickSlot(int index, ItemId required, bool equipped, string label)
+        {
+            bool owned = playerInventory.HasItem(required);
+            if (weaponSlotBgs != null && index < weaponSlotBgs.Length && weaponSlotBgs[index] != null)
+            {
+                weaponSlotBgs[index].color = equipped
+                    ? new Color(0.84f, 0.56f, 0.14f, 0.92f)
+                    : (owned ? new Color(0.14f, 0.18f, 0.22f, 0.88f) : new Color(0.08f, 0.09f, 0.11f, 0.72f));
+            }
+            if (weaponSlotTexts != null && index < weaponSlotTexts.Length && weaponSlotTexts[index] != null)
+            {
+                weaponSlotTexts[index].text = owned ? label : $"[{index + 1}] ---";
+                weaponSlotTexts[index].color = equipped
+                    ? new Color(0.06f, 0.07f, 0.08f, 1f)
+                    : (owned ? Color.white : new Color(0.42f, 0.45f, 0.48f, 1f));
             }
         }
 
@@ -234,7 +436,8 @@ namespace LastSignal.UI
 
         private void HandlePlayerDied()
         {
-            SetPauseMenuVisible(true, "DR. CHRIS MERCER — KIA");
+            SetPauseMenuVisible(true, "DR. CHRIS MERCER \u2014 KIA");
+            SyncPauseStateFromModals();
         }
 
         private void UpdateCompass()
@@ -305,6 +508,13 @@ namespace LastSignal.UI
             toastGroup.alpha = Mathf.Clamp01(_toastTimer / 0.5f);
         }
 
+        private void UpdateSubtitle()
+        {
+            if (subtitleGroup == null || _subtitleTimer <= 0f) return;
+            _subtitleTimer -= Time.unscaledDeltaTime;
+            subtitleGroup.alpha = Mathf.Clamp01(_subtitleTimer / 0.65f);
+        }
+
         private void UpdateRadiationPulse()
         {
             if (radiationAlertGroup == null || survivalSystem == null) return;
@@ -323,7 +533,7 @@ namespace LastSignal.UI
         private void OnResumeClicked()
         {
             SetPauseMenuVisible(false);
-            if (playerController != null) playerController.SetPaused(false);
+            SyncPauseStateFromModals();
         }
 
         private void OnRespawnClicked()
@@ -331,6 +541,18 @@ namespace LastSignal.UI
             SetPauseMenuVisible(false);
             if (survivalSystem != null) survivalSystem.RespawnReset();
             if (playerController != null) playerController.RespawnAt(landingSpawnPos, Quaternion.identity);
+            SyncPauseStateFromModals();
+        }
+
+        private void OnEndContinueClicked()
+        {
+            if (endScreenOverlay != null) endScreenOverlay.SetActive(false);
+            SyncPauseStateFromModals();
+        }
+
+        private void OnEndRestartClicked()
+        {
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
         private void OnSensitivityChanged(float value)

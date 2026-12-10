@@ -12,6 +12,7 @@ GameObject:
   - component: {fileID: 8596821616727582964}
   - component: {fileID: 2212870052335386133}
   - component: {fileID: 2060473148563303366}
+  - component: {fileID: 729972934195939415}
   - component: {fileID: 6508438661125816179}
   m_Layer: 0
   m_Name: PF_Player_Chris
@@ -83,6 +84,7 @@ MonoBehaviour:
   animator: {fileID: 8865132038961333606}
   cameraRig: {fileID: 0}
   interactor: {fileID: 6508438661125816179}
+  inventory: {fileID: 0}
   torchLight: {fileID: 6804812083105138323}
 --- !u!114 &2060473148563303366
 MonoBehaviour:
@@ -108,6 +110,18 @@ MonoBehaviour:
   radiationHealthDrain: 8
   hasHazmatSuit: 0
   hasGasMask: 0
+--- !u!114 &729972934195939415
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 28034923389130987}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a58af66c24b70ed40bfcbc86f7dc0649, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LastSignal.Inventory.PlayerInventory
 --- !u!114 &6508438661125816179
 MonoBehaviour:
   m_ObjectHideFlags: 0

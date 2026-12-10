@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using LastSignal.Interaction;
+using LastSignal.Inventory;
 using LastSignal.Player;
 using LastSignal.UI;
 using LastSignal.World;
@@ -81,6 +82,7 @@ namespace LastSignal.Editor
 
             ChrisThirdPersonController ctrl = root.AddComponent<ChrisThirdPersonController>();
             root.AddComponent<PlayerSurvivalSystem>();
+            root.AddComponent<PlayerInventory>();
             PlayerInteractor interactor = root.AddComponent<PlayerInteractor>();
 
             // Child Visual Rig scaled cleanly to exact 1.80m

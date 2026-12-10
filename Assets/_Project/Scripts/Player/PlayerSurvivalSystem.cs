@@ -55,6 +55,7 @@ namespace LastSignal.Player
         private void Update()
         {
             if (IsDead) return;
+            if (_controller != null && _controller.IsPaused) return;
             if (_hitAnimCooldown > 0f) _hitAnimCooldown -= Time.deltaTime;
 
             float dt = Time.deltaTime;
@@ -116,9 +117,14 @@ namespace LastSignal.Player
 
         public void GrantHazmatProtection()
         {
-            bool changed = !hasHazmatSuit || !hasGasMask;
-            hasHazmatSuit = true;
-            hasGasMask = true;
+            SetEquipmentProtection(true, true);
+        }
+
+        public void SetEquipmentProtection(bool suit, bool mask)
+        {
+            bool changed = hasHazmatSuit != suit || hasGasMask != mask;
+            hasHazmatSuit = suit;
+            hasGasMask = mask;
             if (changed)
             {
                 OnHazmatChanged?.Invoke();

@@ -118,6 +118,10 @@ namespace LastSignal.Interaction
 
         private static IInteractable ResolveInteractable(Collider c)
         {
+            LockedInteractable locked = c.GetComponent<LockedInteractable>();
+            if (locked == null) locked = c.GetComponentInParent<LockedInteractable>();
+            if (locked != null) return locked;
+
             IInteractable item = c.GetComponent<IInteractable>();
             if (item == null) item = c.GetComponentInParent<IInteractable>();
             return item;

@@ -1,4 +1,5 @@
 using LastSignal.Interaction;
+using LastSignal.Inventory;
 using LastSignal.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -30,6 +31,7 @@ namespace LastSignal.Player
         [SerializeField] private Animator animator;
         [SerializeField] private ThirdPersonCameraRig cameraRig;
         [SerializeField] private PlayerInteractor interactor;
+        [SerializeField] private PlayerInventory inventory;
         [SerializeField] private Light torchLight;
 
         private CharacterController _cc;
@@ -124,6 +126,7 @@ namespace LastSignal.Player
             _cc = GetComponent<CharacterController>();
             if (animator == null) animator = GetComponentInChildren<Animator>();
             if (interactor == null) interactor = GetComponent<PlayerInteractor>();
+            if (inventory == null) inventory = GetComponent<PlayerInventory>();
             if (cameraRig == null && Camera.main != null) cameraRig = Camera.main.GetComponent<ThirdPersonCameraRig>();
             if (animator != null) animator.applyRootMotion = false;
             if (torchLight != null) torchLight.enabled = _isTorchOn;
@@ -140,9 +143,28 @@ namespace LastSignal.Player
                 return;
             }
 
-            if (Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame)
+            if (Keyboard.current != null)
             {
-                ToggleTorch();
+                if (Keyboard.current.fKey.wasPressedThisFrame)
+                {
+                    ToggleTorch();
+                }
+                else if (Keyboard.current.digit1Key.wasPressedThisFrame)
+                {
+                    inventory?.SelectWeapon(WeaponSlot.Knife);
+                }
+                else if (Keyboard.current.digit2Key.wasPressedThisFrame)
+                {
+                    inventory?.SelectWeapon(WeaponSlot.Pistol);
+                }
+                else if (Keyboard.current.digit3Key.wasPressedThisFrame)
+                {
+                    inventory?.SelectWeapon(WeaponSlot.Rifle);
+                }
+                else if (Keyboard.current.qKey.wasPressedThisFrame)
+                {
+                    inventory?.TryEatCannedFood();
+                }
             }
 
             if (_interactCooldown > 0f) _interactCooldown -= Time.deltaTime;
@@ -162,14 +184,32 @@ namespace LastSignal.Player
 
         private void HandleSystemShortcuts()
         {
-            bool escPressed = Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
-            if (escPressed && !_isDead)
+            if (Keyboard.current == null || _isDead) return;
+            SurvivalHUD hud = SurvivalHUD.Instance;
+            if (hud != null && hud.IsEndScreenOpen) return;
+
+            if (Keyboard.current.escapeKey.wasPressedThisFrame)
             {
-                SetPaused(!_isPaused);
-                if (SurvivalHUD.Instance != null)
+                if (hud != null)
                 {
-                    SurvivalHUD.Instance.SetPauseMenuVisible(_isPaused);
+                    hud.HandleEscapeKey();
                 }
+                else
+                {
+                    SetPaused(!_isPaused);
+                }
+                return;
+            }
+
+            if (hud != null && hud.IsKeypadOpen) return;
+
+            if (Keyboard.current.iKey.wasPressedThisFrame || Keyboard.current.tabKey.wasPressedThisFrame)
+            {
+                hud?.ToggleInventory();
+            }
+            else if (Keyboard.current.mKey.wasPressedThisFrame)
+            {
+                hud?.ToggleMap();
             }
         }
 
@@ -236,6 +276,15 @@ namespace LastSignal.Player
 
         private void ToggleTorch()
         {
+            if (inventory != null && !inventory.HasItem(ItemId.Torch))
+            {
+                _isTorchOn = false;
+                if (torchLight != null) torchLight.enabled = false;
+                SurvivalHUD.Instance?.RefreshTorchBadge(false);
+                SurvivalHUD.Instance?.ShowToast("Flashlight required \u2014 check the crashed plane", 3.5f);
+                return;
+            }
+
             _isTorchOn = !_isTorchOn;
             if (torchLight != null)
             {
