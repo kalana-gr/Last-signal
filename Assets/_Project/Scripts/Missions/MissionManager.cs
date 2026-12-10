@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Collections.Generic;
+using LastSignal.Audio;
 using LastSignal.Inventory;
 using LastSignal.Player;
 using LastSignal.UI;
@@ -93,6 +95,16 @@ namespace LastSignal.Missions
             }
 
             RefreshMissionState();
+            StartCoroutine(OpeningSubtitleRoutine());
+        }
+
+        private IEnumerator OpeningSubtitleRoutine()
+        {
+            while (SurvivalHUD.Instance != null && SurvivalHUD.Instance.IsPrologueOpen)
+            {
+                yield return null;
+            }
+            yield return new WaitForSeconds(0.5f);
             survivalHUD?.ShowSubtitle(
                 "Aegis-4 went down over Kora Atoll. Climb north toward the Mountain Overlook to survey the island.",
                 6.5f);
@@ -237,6 +249,7 @@ namespace LastSignal.Missions
             sosBroadcasted = true;
             activeStage = MissionStage.Completed;
 
+            AudioManager.Instance?.PlaySfx2D(SfxId.SOSBroadcastMorse, 0.90f);
             int disc = islandMapUI != null ? islandMapUI.GetDiscoveredCount() : 0;
             int total = allDiscoveryZones != null ? allDiscoveryZones.Length : 23;
             survivalHUD?.SetObjectiveDisplay("LAST SIGNAL — RESCUE TRANSMITTED", "SOS signal received by Coast Guard.");

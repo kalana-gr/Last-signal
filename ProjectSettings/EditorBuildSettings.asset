@@ -6,7 +6,10 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/SampleScene.unity
-    guid: 99c9720ab356a0642a771bea13969a05
+    path: Assets/_Project/Scenes/MainMenu.unity
+    guid: 131c0d1fe6493434f84eb46f8afb546c
+  - enabled: 1
+    path: Assets/_Project/Scenes/KoraAtoll.unity
+    guid: 6ce2410b6dc8eab449ef8b9059aee1a6
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

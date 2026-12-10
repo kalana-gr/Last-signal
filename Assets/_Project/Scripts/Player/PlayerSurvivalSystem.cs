@@ -1,4 +1,5 @@
 using System;
+using LastSignal.Audio;
 using UnityEngine;
 
 namespace LastSignal.Player
@@ -29,6 +30,7 @@ namespace LastSignal.Player
         private ChrisThirdPersonController _controller;
         private bool _isInActiveRadiation;
         private float _hitAnimCooldown;
+        private float _hurtSfxCooldown;
 
         public float Health => health;
         public float MaxHealth => maxHealth;
@@ -70,6 +72,7 @@ namespace LastSignal.Player
             if (IsDead) return;
             if (_controller != null && _controller.IsPaused) return;
             if (_hitAnimCooldown > 0f) _hitAnimCooldown -= Time.deltaTime;
+            if (_hurtSfxCooldown > 0f) _hurtSfxCooldown -= Time.deltaTime;
 
             float dt = Time.deltaTime;
             float prevH = health;
@@ -117,6 +120,11 @@ namespace LastSignal.Player
             if (IsDead || amount <= 0f) return;
             health = Mathf.Max(0f, health - amount);
             OnDamaged?.Invoke(amount);
+            if (_hurtSfxCooldown <= 0f)
+            {
+                _hurtSfxCooldown = 0.35f;
+                AudioManager.Instance?.PlaySfx2D(SfxId.PlayerHurt, 0.78f, 0.94f, 1.06f);
+            }
             if (triggerHitAnim && health > 0f && _hitAnimCooldown <= 0f && _controller != null)
             {
                 _controller.TriggerHitAnimation();

@@ -49,7 +49,11 @@ namespace LastSignal.UI
 
         private IEnumerator OpeningHintRoutine()
         {
-            yield return new WaitForSeconds(3.0f);
+            while (SurvivalHUD.Instance != null && SurvivalHUD.Instance.IsPrologueOpen)
+            {
+                yield return null;
+            }
+            yield return new WaitForSeconds(2.0f);
             FireOnce("Opening_Landing",
                 "Follow the trail North to the Mountain Overlook. Grab rations nearby, press [Q] to eat, or throw stones [G] to hunt rabbits & birds.");
         }

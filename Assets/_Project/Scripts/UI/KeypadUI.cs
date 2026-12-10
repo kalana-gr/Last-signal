@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using LastSignal.Audio;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
@@ -65,6 +66,7 @@ namespace LastSignal.UI
             if (Keyboard.current.backspaceKey.wasPressedThisFrame && _entered.Length > 0)
             {
                 _entered = _entered.Substring(0, _entered.Length - 1);
+                AudioManager.Instance?.PlaySfx2D(SfxId.KeypadBeep, 0.55f, 0.92f, 0.98f);
                 RefreshDisplay();
             }
             else if (Keyboard.current.enterKey.wasPressedThisFrame || Keyboard.current.numpadEnterKey.wasPressedThisFrame)
@@ -115,6 +117,7 @@ namespace LastSignal.UI
             if (_entered.Length >= _expectedPin.Length) return;
 
             _entered += digit.ToString();
+            AudioManager.Instance?.PlaySfx2D(SfxId.KeypadBeep, 0.58f, 0.97f, 1.04f);
             RefreshDisplay();
         }
 
@@ -122,6 +125,7 @@ namespace LastSignal.UI
         {
             if (!IsOpen || _lockedOut) return;
             _entered = string.Empty;
+            AudioManager.Instance?.PlaySfx2D(SfxId.KeypadBeep, 0.50f, 0.85f, 0.92f);
             SetStatus("CODE CLEARED", new Color(0.84f, 0.62f, 0.18f, 1f));
             RefreshDisplay();
         }
@@ -133,12 +137,14 @@ namespace LastSignal.UI
             if (_entered == _expectedPin)
             {
                 _lockedOut = true;
+                AudioManager.Instance?.PlaySfx2D(SfxId.KeypadGranted, 0.72f);
                 SetStatus("ACCESS GRANTED", new Color(0.24f, 0.92f, 0.44f, 1f));
                 _feedbackRoutine = StartCoroutine(AcceptRoutine());
             }
             else
             {
                 _lockedOut = true;
+                AudioManager.Instance?.PlaySfx2D(SfxId.KeypadDenied, 0.72f);
                 SetStatus("ACCESS DENIED", new Color(0.95f, 0.24f, 0.22f, 1f));
                 _feedbackRoutine = StartCoroutine(RejectRoutine());
             }

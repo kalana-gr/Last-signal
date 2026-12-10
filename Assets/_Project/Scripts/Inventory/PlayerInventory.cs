@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using LastSignal.Audio;
 using LastSignal.Player;
 using LastSignal.UI;
 using UnityEngine;
@@ -186,6 +187,7 @@ namespace LastSignal.Inventory
 
             if (!ConsumeItem(foodId, 1)) return false;
             _survival.EatFood(restore);
+            AudioManager.Instance?.PlaySfx2D(SfxId.EatFood, 0.75f, 0.95f, 1.05f);
             SurvivalHUD.Instance?.ShowToast($"+{Mathf.RoundToInt(restore)} HUNGER \u2014 {ItemCatalog.GetDisplayName(foodId).ToUpperInvariant()} CONSUMED", 2.8f);
             return true;
         }

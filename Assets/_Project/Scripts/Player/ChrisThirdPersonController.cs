@@ -1,3 +1,4 @@
+using LastSignal.Audio;
 using LastSignal.Interaction;
 using LastSignal.Inventory;
 using LastSignal.UI;
@@ -46,6 +47,7 @@ namespace LastSignal.Player
         private bool _isPaused;
         private bool _isDead;
         private float _interactCooldown;
+        private float _footstepTimer = 0.25f;
 
         private static readonly int HashSpeed = Animator.StringToHash("Speed");
         private static readonly int HashIsGrounded = Animator.StringToHash("IsGrounded");
@@ -256,6 +258,11 @@ namespace LastSignal.Player
 
             if (Keyboard.current.escapeKey.wasPressedThisFrame)
             {
+                if (hud != null && hud.IsPrologueOpen)
+                {
+                    hud.SkipPrologue();
+                    return;
+                }
                 if (hud != null)
                 {
                     hud.HandleEscapeKey();
@@ -267,7 +274,7 @@ namespace LastSignal.Player
                 return;
             }
 
-            if (hud != null && hud.IsKeypadOpen) return;
+            if (hud != null && (hud.IsKeypadOpen || hud.IsPrologueOpen)) return;
 
             if (Keyboard.current.iKey.wasPressedThisFrame || Keyboard.current.tabKey.wasPressedThisFrame)
             {
@@ -341,6 +348,59 @@ namespace LastSignal.Player
 
             float targetNormSpeed = !hasMove ? 0f : (isSprinting ? 1.0f : 0.5f);
             UpdateAnimator(targetNormSpeed);
+            UpdateFootsteps(hasMove, isSprinting);
+        }
+
+        private void UpdateFootsteps(bool hasMove, bool isSprinting)
+        {
+            if (!_cc.isGrounded || !hasMove)
+            {
+                _footstepTimer = 0.14f;
+                return;
+            }
+
+            _footstepTimer -= Time.deltaTime;
+            if (_footstepTimer > 0f) return;
+
+            _footstepTimer = isSprinting ? 0.32f : 0.50f;
+            SfxId stepSfx = DetectSurfaceFootstep();
+            float vol = isSprinting ? 0.52f : 0.36f;
+            AudioManager.Instance?.PlaySfx3D(stepSfx, transform.position, vol, 1.5f, 18f, 0.92f, 1.08f);
+        }
+
+        private SfxId DetectSurfaceFootstep()
+        {
+            Vector3 origin = transform.position + Vector3.up * 0.45f;
+            if (Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 1.35f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                Terrain terr = hit.collider.GetComponent<Terrain>();
+                if (terr != null && terr.terrainData != null)
+                {
+                    TerrainData td = terr.terrainData;
+                    Vector3 local = hit.point - terr.transform.position;
+                    float nx = Mathf.Clamp01(local.x / td.size.x);
+                    float nz = Mathf.Clamp01(local.z / td.size.z);
+                    int ax = Mathf.Clamp(Mathf.RoundToInt(nx * (td.alphamapWidth - 1)), 0, td.alphamapWidth - 1);
+                    int az = Mathf.Clamp(Mathf.RoundToInt(nz * (td.alphamapHeight - 1)), 0, td.alphamapHeight - 1);
+                    float[,,] alpha = td.GetAlphamaps(ax, az, 1, 1);
+                    if (alpha.GetLength(2) > 0 && (alpha[0, 0, 0] > 0.45f || hit.point.y < 18.5f))
+                    {
+                        return SfxId.FootstepSand;
+                    }
+                    return SfxId.FootstepDirt;
+                }
+
+                string n = hit.collider.name.ToLowerInvariant();
+                if (n.Contains("ship") || n.Contains("horizon") || n.Contains("plane") || n.Contains("aegis") ||
+                    n.Contains("tower") || n.Contains("lab") || n.Contains("bldg") || n.Contains("building") ||
+                    n.Contains("gate") || n.Contains("metal") || n.Contains("ramp") || n.Contains("container") ||
+                    n.Contains("catwalk") || n.Contains("outpost") || n.Contains("floor") || n.Contains("deck") ||
+                    n.Contains("hull"))
+                {
+                    return SfxId.FootstepMetal;
+                }
+            }
+            return transform.position.y < 18.5f ? SfxId.FootstepSand : SfxId.FootstepDirt;
         }
 
         private void ApplyGravityOnly()

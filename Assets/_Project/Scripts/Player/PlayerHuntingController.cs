@@ -1,3 +1,4 @@
+using LastSignal.Audio;
 using LastSignal.Combat;
 using LastSignal.Inventory;
 using LastSignal.UI;
@@ -135,7 +136,14 @@ namespace LastSignal.Player
         {
             _throwTimer = throwCooldown;
             controller.TriggerThrowAnimation();
-            if (_whooshClip != null) AudioSource.PlayClipAtPoint(_whooshClip, transform.position + Vector3.up * 1.4f, 0.45f);
+            if (AudioManager.Instance != null)
+            {
+                AudioManager.Instance.PlaySfx3D(SfxId.StoneThrow, transform.position + Vector3.up * 1.4f, 0.65f, 2f, 20f, 0.94f, 1.06f);
+            }
+            else if (_whooshClip != null)
+            {
+                AudioSource.PlayClipAtPoint(_whooshClip, transform.position + Vector3.up * 1.4f, 0.45f);
+            }
 
             Vector3 spawnPos = transform.position + Vector3.up * 1.48f + transform.right * 0.24f + transform.forward * 0.45f;
             Vector3 aimPoint = spawnPos + transform.forward * 24f;
@@ -174,7 +182,14 @@ namespace LastSignal.Player
         {
             _knifeTimer = knifeCooldown;
             controller.TriggerMeleeAnimation();
-            if (_whooshClip != null) AudioSource.PlayClipAtPoint(_whooshClip, transform.position + Vector3.up * 1.3f, 0.55f);
+            if (AudioManager.Instance != null)
+            {
+                AudioManager.Instance.PlaySfx3D(SfxId.KnifeSlash, transform.position + Vector3.up * 1.3f, 0.72f, 2f, 18f, 0.94f, 1.06f);
+            }
+            else if (_whooshClip != null)
+            {
+                AudioSource.PlayClipAtPoint(_whooshClip, transform.position + Vector3.up * 1.3f, 0.55f);
+            }
 
             Vector3 origin = transform.position + Vector3.up * 0.9f;
             int count = Physics.OverlapSphereNonAlloc(origin + transform.forward * 0.9f, knifeRange, _meleeHits, ~0, QueryTriggerInteraction.Ignore);
@@ -222,7 +237,14 @@ namespace LastSignal.Player
             if (inventory == null || !inventory.ConsumeItem(ammoId, 1))
             {
                 _fireTimer = 0.25f;
-                if (_dryClickClip != null) AudioSource.PlayClipAtPoint(_dryClickClip, transform.position + Vector3.up * 1.4f, 0.5f);
+                if (AudioManager.Instance != null)
+                {
+                    AudioManager.Instance.PlaySfx3D(SfxId.EmptyClick, transform.position + Vector3.up * 1.4f, 0.68f, 1.5f, 14f, 0.96f, 1.04f);
+                }
+                else if (_dryClickClip != null)
+                {
+                    AudioSource.PlayClipAtPoint(_dryClickClip, transform.position + Vector3.up * 1.4f, 0.5f);
+                }
                 SurvivalHUD.Instance?.ShowToast(isRifle ? "Out of .308 Rifle Ammo!" : "Out of 9mm Pistol Ammo!", 2.2f);
                 return;
             }
@@ -242,10 +264,24 @@ namespace LastSignal.Player
 
             controller.TriggerFireAnimation();
 
-            AudioClip shotClip = isRifle ? _rifleShotClip : _pistolShotClip;
-            if (shotClip != null)
+            if (AudioManager.Instance != null)
             {
-                AudioSource.PlayClipAtPoint(shotClip, transform.position + Vector3.up * 1.45f, isRifle ? 0.80f : 0.65f);
+                AudioManager.Instance.PlaySfx3D(
+                    isRifle ? SfxId.RifleShot : SfxId.PistolShot,
+                    transform.position + Vector3.up * 1.45f,
+                    isRifle ? 0.92f : 0.80f,
+                    4f,
+                    75f,
+                    0.96f,
+                    1.04f);
+            }
+            else
+            {
+                AudioClip shotClip = isRifle ? _rifleShotClip : _pistolShotClip;
+                if (shotClip != null)
+                {
+                    AudioSource.PlayClipAtPoint(shotClip, transform.position + Vector3.up * 1.45f, isRifle ? 0.80f : 0.65f);
+                }
             }
 
             Transform muzzleTr = handProps != null

@@ -1,4 +1,5 @@
 using System.Collections;
+using LastSignal.Audio;
 using LastSignal.Player;
 using LastSignal.UI;
 using LastSignal.World;
@@ -191,6 +192,15 @@ namespace LastSignal.Interaction
             if (motionType == InteractableMotionType.ContinuousSpin || motionType == InteractableMotionType.InspectionOnly)
             {
                 return;
+            }
+
+            if (motionType == InteractableMotionType.SlidingPosition && openLocalOffset.sqrMagnitude > 0.001f)
+            {
+                AudioManager.Instance?.PlaySfx3D(SfxId.DoorHeavySlide, transform.position, 0.80f, 3f, 28f, 0.94f, 1.04f);
+            }
+            else if (motionType == InteractableMotionType.HingedRotation && Mathf.Abs(openAngleDeg) > 1f)
+            {
+                AudioManager.Instance?.PlaySfx3D(SfxId.DoorMetalCreak, transform.position, 0.72f, 2.5f, 24f, 0.94f, 1.06f);
             }
 
             if (_animRoutine != null)

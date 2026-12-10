@@ -1,3 +1,4 @@
+using LastSignal.Audio;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -75,6 +76,7 @@ namespace LastSignal.Player
         public void SetSensitivity(float value)
         {
             mouseSensitivity = Mathf.Clamp(value, 0.04f, 0.80f);
+            PlayerPrefs.SetFloat(AudioManager.PrefMouseSens, mouseSensitivity);
         }
 
         public void SetAiming(bool aiming)
@@ -120,6 +122,10 @@ namespace LastSignal.Player
         {
             _cam = GetComponent<Camera>();
             _currentDistance = distance;
+            if (PlayerPrefs.HasKey(AudioManager.PrefMouseSens))
+            {
+                mouseSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat(AudioManager.PrefMouseSens, mouseSensitivity), 0.04f, 0.80f);
+            }
         }
 
         private void Start()

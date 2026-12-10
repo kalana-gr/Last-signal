@@ -1,3 +1,4 @@
+using LastSignal.Audio;
 using LastSignal.Inventory;
 using UnityEngine;
 
@@ -135,7 +136,11 @@ namespace LastSignal.Player
             if (torchOn != _lastTorchState)
             {
                 _lastTorchState = torchOn;
-                if (_clickClip != null)
+                if (AudioManager.Instance != null)
+                {
+                    AudioManager.Instance.PlaySfx3D(SfxId.FlashlightClick, transform.position + Vector3.up * 1.4f, 0.72f, 1.5f, 12f, 0.96f, 1.04f);
+                }
+                else if (_clickClip != null)
                 {
                     AudioSource.PlayClipAtPoint(_clickClip, transform.position + Vector3.up * 1.4f, 0.55f);
                 }

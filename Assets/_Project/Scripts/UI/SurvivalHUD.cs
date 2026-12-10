@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using LastSignal.Audio;
 using LastSignal.Interaction;
 using LastSignal.Inventory;
 using LastSignal.Missions;
@@ -82,12 +83,19 @@ namespace LastSignal.UI
         [SerializeField] private Text pauseTitleText;
         [SerializeField] private Slider sensitivitySlider;
         [SerializeField] private Text sensitivityValueText;
+        [SerializeField] private Slider pauseMasterVolumeSlider;
+        [SerializeField] private Text pauseMasterVolumeValueText;
+        [SerializeField] private Slider pauseSfxVolumeSlider;
+        [SerializeField] private Text pauseSfxVolumeValueText;
         [SerializeField] private Button resumeButton;
         [SerializeField] private Button respawnButton;
+        [SerializeField] private Button pauseMainMenuButton;
         [SerializeField] private GameObject endScreenOverlay;
         [SerializeField] private Text endStatsText;
         [SerializeField] private Button endContinueButton;
         [SerializeField] private Button endRestartButton;
+        [SerializeField] private Button endMainMenuButton;
+        [SerializeField] private PrologueIntroUI prologueUI;
 
         private struct BannerEntry
         {
@@ -132,13 +140,17 @@ namespace LastSignal.UI
         public bool IsMapOpen => islandMapUI != null && islandMapUI.IsOpen;
         public bool IsDeathScreenOpen => deathOverlay != null && deathOverlay.activeSelf;
         public bool IsEndScreenOpen => endScreenOverlay != null && endScreenOverlay.activeSelf;
+        public bool IsPrologueOpen => prologueUI != null && prologueUI.IsOpen;
         public bool IsAnyModalOpen =>
+            IsPrologueOpen ||
             IsKeypadOpen ||
             IsInventoryOpen ||
             IsMapOpen ||
             IsDeathScreenOpen ||
             IsEndScreenOpen ||
             (pauseOverlay != null && pauseOverlay.activeSelf);
+
+        public void SkipPrologue() => prologueUI?.RequestSkip();
 
         private void Awake()
         {
@@ -176,10 +188,12 @@ namespace LastSignal.UI
 
             if (resumeButton != null) resumeButton.onClick.AddListener(OnResumeClicked);
             if (respawnButton != null) respawnButton.onClick.AddListener(OnRespawnClicked);
+            if (pauseMainMenuButton != null) pauseMainMenuButton.onClick.AddListener(OnReturnToMainMenuClicked);
             if (checkpointRespawnButton != null) checkpointRespawnButton.onClick.AddListener(OnCheckpointRespawnClicked);
             if (landingRespawnButton != null) landingRespawnButton.onClick.AddListener(OnLandingRespawnClicked);
             if (endContinueButton != null) endContinueButton.onClick.AddListener(OnEndContinueClicked);
             if (endRestartButton != null) endRestartButton.onClick.AddListener(OnEndRestartClicked);
+            if (endMainMenuButton != null) endMainMenuButton.onClick.AddListener(OnReturnToMainMenuClicked);
 
             if (sensitivitySlider != null)
             {
@@ -189,6 +203,26 @@ namespace LastSignal.UI
                 }
                 UpdateSensitivityLabel(sensitivitySlider.value);
                 sensitivitySlider.onValueChanged.AddListener(OnSensitivityChanged);
+            }
+
+            if (pauseMasterVolumeSlider != null)
+            {
+                float mv = AudioManager.Instance != null
+                    ? AudioManager.Instance.MasterVolume
+                    : PlayerPrefs.GetFloat(AudioManager.PrefMasterVol, 0.85f);
+                pauseMasterVolumeSlider.value = mv;
+                UpdateMasterVolumeLabel(mv);
+                pauseMasterVolumeSlider.onValueChanged.AddListener(OnPauseMasterVolumeChanged);
+            }
+
+            if (pauseSfxVolumeSlider != null)
+            {
+                float sv = AudioManager.Instance != null
+                    ? AudioManager.Instance.SFXVolume
+                    : PlayerPrefs.GetFloat(AudioManager.PrefSfxVol, 0.85f);
+                pauseSfxVolumeSlider.value = sv;
+                UpdateSfxVolumeLabel(sv);
+                pauseSfxVolumeSlider.onValueChanged.AddListener(OnPauseSfxVolumeChanged);
             }
 
             // Subscribe to all DiscoveryZone triggers in KoraAtoll.unity
@@ -225,6 +259,7 @@ namespace LastSignal.UI
             if (subtitleGroup != null) subtitleGroup.alpha = 0f;
             if (hitmarkerGroup != null) hitmarkerGroup.alpha = 0f;
             if (interactPromptGroup != null) interactPromptGroup.SetActive(false);
+            SyncPauseStateFromModals();
         }
 
         private void OnDestroy()
@@ -400,6 +435,7 @@ namespace LastSignal.UI
 
         public void FlashHitmarker(bool isKill = false)
         {
+            AudioManager.Instance?.PlaySfx2D(SfxId.Hitmarker, isKill ? 0.82f : 0.62f, isKill ? 1.10f : 0.96f, isKill ? 1.16f : 1.04f);
             if (hitmarkerGroup == null) return;
             _hitmarkerTimer = isKill ? 0.28f : 0.18f;
             hitmarkerGroup.alpha = 1f;
@@ -611,6 +647,7 @@ namespace LastSignal.UI
                 _bannerDuration = next.Duration;
                 _bannerTimer = next.Duration;
                 _bannerActive = true;
+                AudioManager.Instance?.PlaySfx2D(SfxId.DiscoveryChime, 0.60f);
             }
 
             if (!_bannerActive)
@@ -784,6 +821,50 @@ namespace LastSignal.UI
             if (sensitivityValueText != null)
             {
                 sensitivityValueText.text = $"{value:F2}";
+            }
+        }
+
+        private void OnPauseMasterVolumeChanged(float value)
+        {
+            AudioManager.Instance?.SetMasterVolume(value);
+            UpdateMasterVolumeLabel(value);
+        }
+
+        private void UpdateMasterVolumeLabel(float value)
+        {
+            if (pauseMasterVolumeValueText != null)
+            {
+                pauseMasterVolumeValueText.text = $"{Mathf.RoundToInt(value * 100f)}%";
+            }
+        }
+
+        private void OnPauseSfxVolumeChanged(float value)
+        {
+            AudioManager.Instance?.SetSfxVolume(value);
+            UpdateSfxVolumeLabel(value);
+        }
+
+        private void UpdateSfxVolumeLabel(float value)
+        {
+            if (pauseSfxVolumeValueText != null)
+            {
+                pauseSfxVolumeValueText.text = $"{Mathf.RoundToInt(value * 100f)}%";
+            }
+        }
+
+        private void OnReturnToMainMenuClicked()
+        {
+            PlayerPrefs.Save();
+            Time.timeScale = 1f;
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            if (Application.CanStreamedLevelBeLoaded("MainMenu"))
+            {
+                SceneManager.LoadScene("MainMenu");
+            }
+            else
+            {
+                SceneManager.LoadScene(0);
             }
         }
     }

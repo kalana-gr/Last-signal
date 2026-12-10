@@ -1,4 +1,5 @@
 using System.Text;
+using LastSignal.Audio;
 using LastSignal.Inventory;
 using LastSignal.Missions;
 using LastSignal.UI;
@@ -100,6 +101,7 @@ namespace LastSignal.Interaction
             }
 
             isCollected = true;
+            AudioManager.Instance?.PlaySfx2D(SfxId.PickupItem, 0.72f, 0.96f, 1.06f);
             foreach (Collider col in GetComponents<Collider>())
             {
                 col.enabled = false;

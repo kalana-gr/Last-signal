@@ -1,3 +1,4 @@
+using LastSignal.Audio;
 using LastSignal.Inventory;
 using LastSignal.Missions;
 using LastSignal.Player;
@@ -380,6 +381,7 @@ namespace LastSignal.Interaction
             inv.ConsumeItem(ItemId.CircuitComponent, requiredCircuits);
             isUnlocked = true;
             SetStatusEmissiveGreen(true);
+            AudioManager.Instance?.PlaySfx3D(SfxId.KeypadGranted, transform.position, 0.75f, 2f, 22f);
             SurvivalHUD.Instance?.ShowToast(unlockedToast, 3.8f);
             MissionManager.Instance?.NotifyBldg2PowerRestored();
         }
@@ -405,6 +407,7 @@ namespace LastSignal.Interaction
             targetAnimated?.SetOpen(true);
             secondaryAnimated?.SetOpen(true);
             SetStatusEmissiveGreen(true);
+            AudioManager.Instance?.PlaySfx3D(SfxId.TowerPowerUp, transform.position, 0.92f, 6f, 65f);
 
             SurvivalHUD.Instance?.ShowToast("SIGNAL TOWER REPAIRED \u2014 RADAR DISH ONLINE", 4.5f);
             MissionManager.Instance?.NotifyTowerRepaired();

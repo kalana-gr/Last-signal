@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using LastSignal.Audio;
 using LastSignal.Combat;
 using LastSignal.UI;
 using UnityEngine;
@@ -197,7 +198,8 @@ namespace LastSignal.Missions
 
             AudioClip clip = AudioClip.Create("SuspenseSting", samples, 1, sampleRate, false);
             clip.SetData(data, 0);
-            AudioSource.PlayClipAtPoint(clip, transform.position, 0.55f);
+            float vol = AudioManager.Instance != null ? AudioManager.Instance.SFXVolume * 0.55f : 0.55f;
+            if (vol > 0.01f) AudioSource.PlayClipAtPoint(clip, transform.position, vol);
         }
     }
 }

@@ -1,0 +1,79 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &1617523104352622984
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2227453477088495684}
+  - component: {fileID: 4982167660270753442}
+  m_Layer: 0
+  m_Name: PF_AudioManager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2227453477088495684
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1617523104352622984}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &4982167660270753442
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1617523104352622984}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 08cd5947fd09ae4469a17e17301806b7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LastSignal.Audio.AudioManager
+  ambOceanSurf: {fileID: 8300000, guid: ae7831a40cf9dab4591b54bd3295cfa1, type: 3}
+  ambJungleDay: {fileID: 8300000, guid: 4c5c900e0610ea54f82492f77367c922, type: 3}
+  ambCaveDrone: {fileID: 8300000, guid: e7bf46d9c1c0bc048a2240e75e4aacff, type: 3}
+  ambLabRadiationGeiger: {fileID: 8300000, guid: 4c786661da19765469a85a1f28c0ecd3, type: 3}
+  sfxFootstepDirt: {fileID: 8300000, guid: e80a4ff8f41775b4a8cd0bed0cd6ac7c, type: 3}
+  sfxFootstepMetal: {fileID: 8300000, guid: 1a47d0a19ba6f5c49b193377128adde2, type: 3}
+  sfxFootstepSand: {fileID: 8300000, guid: ee68487935b93b34387eb06b658153c0, type: 3}
+  sfxKnifeSlash: {fileID: 8300000, guid: 85eb8d81199d29543913b0e7d99f8822, type: 3}
+  sfxStoneThrow: {fileID: 8300000, guid: 2a99d3b4d907f474eaf2cce4b1e70153, type: 3}
+  sfxPistolShot: {fileID: 8300000, guid: 2c6eeb4a5a9bd9b4393e7442c0c6a03e, type: 3}
+  sfxRifleShot: {fileID: 8300000, guid: 2b2df0876846eab43bbd0642653d7bc5, type: 3}
+  sfxEmptyClick: {fileID: 8300000, guid: bdd3e6bed307a7748bc4df7a26f608a2, type: 3}
+  sfxHitmarker: {fileID: 8300000, guid: 6140dcfe016a03a4ca07c14518db325e, type: 3}
+  sfxPlayerHurt: {fileID: 8300000, guid: 58c62b77b0e7f7e43b87b9358bd9b4bd, type: 3}
+  sfxFlashlightClick: {fileID: 8300000, guid: 4dc02a3893692ca45a033222e116327a, type: 3}
+  sfxEatFood: {fileID: 8300000, guid: 68160ac2fd3189546b65ba119e7fc6f1, type: 3}
+  sfxPickupItem: {fileID: 8300000, guid: ff28df806ef07d94fa001766b33acb54, type: 3}
+  sfxDiscoveryChime: {fileID: 8300000, guid: 316787831715a4d4e9d34bf5721280e2, type: 3}
+  sfxKeypadBeep: {fileID: 8300000, guid: 073f813cfcc74be489b42a895918f7e5, type: 3}
+  sfxKeypadGranted: {fileID: 8300000, guid: 6e5c46118dda2b444b94fc4bf06c4f64, type: 3}
+  sfxKeypadDenied: {fileID: 8300000, guid: 3536e78a3e1fd9745a6b265c8886713d, type: 3}
+  sfxDoorHeavySlide: {fileID: 8300000, guid: d8aed9529bed94d4989cabb695aff645, type: 3}
+  sfxDoorMetalCreak: {fileID: 8300000, guid: af2fe99f9f9f82d47a3c97255eeaa109, type: 3}
+  sfxVentPurgeAir: {fileID: 8300000, guid: 7911318469a8276469ee169008166374, type: 3}
+  sfxTowerPowerUp: {fileID: 8300000, guid: 4cf38b3d68ad17248b05c357ccbd547c, type: 3}
+  sfxSOSBroadcastMorse: {fileID: 8300000, guid: 14939d5d681e4e74aacdca03b0153d13, type: 3}
+  sfxWolfGrowl: {fileID: 8300000, guid: 6cd30e5fb6073d44484ff68b7c195646, type: 3}
+  sfxWolfBite: {fileID: 8300000, guid: 3b34238ea4013b64099a132264960273, type: 3}
+  sfxBearRoar: {fileID: 8300000, guid: c7fd8c1dc6f00e44da6f8e65559df288, type: 3}
+  sfxWerewolfHowl: {fileID: 8300000, guid: 14099230be3952947be440e88853ffc8, type: 3}
+  sfxSubjectZeroRoar: {fileID: 8300000, guid: 98b6bf7565e0ee845b631efbccf017c4, type: 3}
+  sfxDebrisImpact: {fileID: 8300000, guid: e33ad20d83d29af42817bf1031550ac1, type: 3}
+  sfxCreatureDeath: {fileID: 8300000, guid: 9f8744bf18782b447ad8fd28085a8a1a, type: 3}

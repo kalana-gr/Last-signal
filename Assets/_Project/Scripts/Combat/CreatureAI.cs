@@ -1,4 +1,5 @@
 using System.Collections;
+using LastSignal.Audio;
 using LastSignal.Missions;
 using LastSignal.Player;
 using LastSignal.UI;
@@ -332,10 +333,15 @@ namespace LastSignal.Combat
                 _roarTimer = 0.68f;
                 if (_agent != null && _agent.enabled) _agent.isStopped = true;
                 if (_animator != null) _animator.SetTrigger(HashRoar);
-                if (_roarClip != null) AudioSource.PlayClipAtPoint(_roarClip, transform.position + Vector3.up * 1.6f, 0.78f);
+                PlayCreatureVocalSfx(0.92f);
             }
             else
             {
+                if (archetype == CreatureArchetype.AbnormalWolf && !_hasRoared)
+                {
+                    _hasRoared = true;
+                    PlayCreatureVocalSfx(0.82f);
+                }
                 _state = CreatureState.Chase;
             }
         }
@@ -505,7 +511,14 @@ namespace LastSignal.Combat
             }
 
             if (_animator != null) _animator.SetTrigger(HashAttack2);
-            if (_roarClip != null) AudioSource.PlayClipAtPoint(_roarClip, transform.position + Vector3.up, 0.65f);
+            if (AudioManager.Instance != null)
+            {
+                AudioManager.Instance.PlaySfx3D(SfxId.WolfBite, transform.position + Vector3.up, 0.84f, 3f, 36f, 0.94f, 1.06f);
+            }
+            else if (_roarClip != null)
+            {
+                AudioSource.PlayClipAtPoint(_roarClip, transform.position + Vector3.up, 0.65f);
+            }
 
             Vector3 startPos = transform.position;
             Vector3 toTarget = _playerTr != null ? (_playerTr.position - startPos) : transform.forward * 4f;
@@ -572,7 +585,7 @@ namespace LastSignal.Combat
             UpdateAnimator(0f);
 
             if (_animator != null) _animator.SetTrigger(HashRoar);
-            if (_roarClip != null) AudioSource.PlayClipAtPoint(_roarClip, transform.position + Vector3.up * 1.6f, 0.78f);
+            PlayCreatureVocalSfx(0.90f);
 
             float t = 0f;
             while (t < 0.45f)
@@ -652,7 +665,7 @@ namespace LastSignal.Combat
             UpdateAnimator(0f);
 
             if (_animator != null) _animator.SetTrigger(HashRoar);
-            if (_roarClip != null) AudioSource.PlayClipAtPoint(_roarClip, transform.position + Vector3.up * 2.0f, 0.85f);
+            PlayCreatureVocalSfx(0.95f);
             SurvivalHUD.Instance?.ShowToast("Subject Zero lunges to grab you \u2014 DODGE BACK!", 1.8f);
 
             float t = 0f;
@@ -700,6 +713,14 @@ namespace LastSignal.Combat
             UpdateAnimator(0f);
 
             if (_animator != null) _animator.SetTrigger(triggerHash);
+            if (archetype == CreatureArchetype.AbnormalWolf)
+            {
+                AudioManager.Instance?.PlaySfx3D(SfxId.WolfBite, transform.position + Vector3.up * 0.9f, 0.75f, 2.5f, 32f, 0.94f, 1.08f);
+            }
+            else if (Random.value < 0.55f)
+            {
+                PlayCreatureVocalSfx(0.75f);
+            }
 
             float t = 0f;
             while (t < windupSec * 0.65f)
@@ -855,6 +876,8 @@ namespace LastSignal.Combat
                 _animator.SetBool(HashIsDead, true);
             }
 
+            AudioManager.Instance?.PlaySfx3D(SfxId.CreatureDeath, transform.position + Vector3.up * 1.1f, 0.88f, 3f, 40f, 0.94f, 1.06f);
+
             if (showBossBar)
             {
                 SurvivalHUD.Instance?.HideBossHealth(this);
@@ -993,6 +1016,23 @@ namespace LastSignal.Combat
                 _playerTr = p.transform;
                 _playerCtrl = p.GetComponent<ChrisThirdPersonController>();
                 _playerSurv = p.GetComponent<PlayerSurvivalSystem>();
+            }
+        }
+
+        private void PlayCreatureVocalSfx(float volumeScale)
+        {
+            Vector3 pos = transform.position + Vector3.up * 1.6f;
+            if (AudioManager.Instance != null)
+            {
+                SfxId id = archetype == CreatureArchetype.MutatedBear ? SfxId.BearRoar :
+                           archetype == CreatureArchetype.Werewolf ? SfxId.WerewolfHowl :
+                           archetype == CreatureArchetype.SubjectZero ? SfxId.SubjectZeroRoar :
+                           SfxId.WolfGrowl;
+                AudioManager.Instance.PlaySfx3D(id, pos, volumeScale, 3.5f, 48f, 0.94f, 1.06f);
+            }
+            else if (_roarClip != null)
+            {
+                AudioSource.PlayClipAtPoint(_roarClip, pos, volumeScale * 0.8f);
             }
         }
 

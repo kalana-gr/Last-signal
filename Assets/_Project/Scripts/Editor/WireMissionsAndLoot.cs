@@ -1765,7 +1765,10 @@ namespace LastSignal.Editor
             "bossBarGroup", "bossNameText", "bossHealthFill", "bossHealthValueText",
             "damageVignetteGroup", "deathOverlay", "deathSubtitleText",
             "checkpointRespawnButton", "landingRespawnButton",
-            "fieldHintGroup", "fieldHintText"
+            "fieldHintGroup", "fieldHintText",
+            "prologueUI", "pauseMasterVolumeSlider", "pauseMasterVolumeValueText",
+            "pauseSfxVolumeSlider", "pauseSfxVolumeValueText",
+            "pauseMainMenuButton", "endMainMenuButton"
         };
 
         private static int CheckObjectRefs(Object obj)

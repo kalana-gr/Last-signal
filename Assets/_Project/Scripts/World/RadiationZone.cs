@@ -1,4 +1,6 @@
+using System;
 using System.Collections;
+using LastSignal.Audio;
 using LastSignal.Interaction;
 using LastSignal.Player;
 using UnityEngine;
@@ -23,6 +25,8 @@ namespace LastSignal.World
         private PlayerSurvivalSystem _exposedPlayer;
 
         public bool IsRadiationActive => isRadiationActive;
+        public bool IsPlayerInside => _exposedPlayer != null;
+        public event Action OnDecontaminated;
 
         public void Configure(
             GameObject vfxGroup,
@@ -87,6 +91,9 @@ namespace LastSignal.World
         {
             if (!isRadiationActive) return;
             isRadiationActive = false;
+
+            AudioManager.Instance?.PlaySfx3D(SfxId.VentPurgeAir, transform.position, 0.95f, 5f, 60f);
+            OnDecontaminated?.Invoke();
 
             if (_exposedPlayer != null)
             {

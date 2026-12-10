@@ -1,3 +1,4 @@
+using LastSignal.Audio;
 using LastSignal.Player;
 using UnityEngine;
 
@@ -98,6 +99,7 @@ namespace LastSignal.Combat
                 }
             }
 
+            AudioManager.Instance?.PlaySfx3D(SfxId.DebrisImpact, hit.point, 0.90f, 3f, 42f, 0.93f, 1.07f);
             SpawnImpactBurst(hit.point, hitPlayer ? new Color(1.0f, 0.38f, 0.16f) : new Color(0.75f, 0.72f, 0.68f));
             Destroy(gameObject);
         }
