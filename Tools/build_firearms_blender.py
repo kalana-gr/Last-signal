@@ -128,38 +128,38 @@ def create_empty(name: str, col, loc=(0.0, 0.0, 0.0)):
 def build_pistol_9mm(mats):
     col = make_collection("01_Weapon_Pistol9mm")
 
-    # Polymer grip, lower frame & trigger guard
+    # Polymer grip, lower frame & trigger guard (~0.24m crisp visible service pistol)
     bm_poly = bmesh.new()
     # Grip angled 15 deg backward (+Y down to +Z) centered near hand palm
-    add_box(bm_poly, (0.0, 0.008, 0.012), (0.030, 0.044, 0.112), rot_x_deg=-15.0, bevel=0.003)
+    add_box(bm_poly, (0.0, 0.010, 0.012), (0.036, 0.050, 0.120), rot_x_deg=-15.0, bevel=0.003)
     # Magazine baseplate
-    add_box(bm_poly, (0.0, 0.024, -0.044), (0.033, 0.049, 0.012), rot_x_deg=-15.0, bevel=0.002)
+    add_box(bm_poly, (0.0, 0.026, -0.048), (0.039, 0.056, 0.014), rot_x_deg=-15.0, bevel=0.002)
     # Lower dust-cover rail frame
-    add_box(bm_poly, (0.0, -0.070, 0.068), (0.028, 0.165, 0.022), bevel=0.0025)
+    add_box(bm_poly, (0.0, -0.082, 0.072), (0.034, 0.195, 0.024), bevel=0.0025)
     # Trigger guard (front, bottom, trigger)
-    add_box(bm_poly, (0.0, -0.072, 0.044), (0.012, 0.007, 0.034), rot_x_deg=12.0, bevel=0.001)
-    add_box(bm_poly, (0.0, -0.046, 0.030), (0.012, 0.056, 0.007), bevel=0.001)
+    add_box(bm_poly, (0.0, -0.082, 0.046), (0.014, 0.008, 0.038), rot_x_deg=12.0, bevel=0.001)
+    add_box(bm_poly, (0.0, -0.052, 0.031), (0.014, 0.064, 0.008), bevel=0.001)
     finalize_bm(bm_poly, "Pistol_Frame", col, mats["Mat_Weapon_Polymer"], uv_scale=6.0)
 
     # Gunmetal slide, barrel, sights & trigger
     bm_metal = bmesh.new()
-    # Slide
-    add_box(bm_metal, (0.0, -0.062, 0.094), (0.029, 0.198, 0.030), bevel=0.003)
+    # Slide (~0.235m total pistol length)
+    add_box(bm_metal, (0.0, -0.078, 0.100), (0.036, 0.235, 0.035), bevel=0.003)
     # Exposed barrel tip
-    add_cyl_y(bm_metal, (0.0, -0.163, 0.092), 0.008, 0.022, segs=12)
+    add_cyl_y(bm_metal, (0.0, -0.198, 0.098), 0.010, 0.026, segs=12)
     # Front & rear iron sights
-    add_box(bm_metal, (0.0, -0.150, 0.113), (0.006, 0.012, 0.009), bevel=0.001)
-    add_box(bm_metal, (-0.009, 0.024, 0.113), (0.006, 0.010, 0.009), bevel=0.001)
-    add_box(bm_metal, ( 0.009, 0.024, 0.113), (0.006, 0.010, 0.009), bevel=0.001)
+    add_box(bm_metal, (0.0, -0.182, 0.121), (0.007, 0.014, 0.010), bevel=0.001)
+    add_box(bm_metal, (-0.011, 0.026, 0.121), (0.007, 0.012, 0.010), bevel=0.001)
+    add_box(bm_metal, ( 0.011, 0.026, 0.121), (0.007, 0.012, 0.010), bevel=0.001)
     # Trigger
-    add_box(bm_metal, (0.0, -0.046, 0.048), (0.006, 0.009, 0.022), rot_x_deg=-22.0, bevel=0.001)
+    add_box(bm_metal, (0.0, -0.052, 0.050), (0.007, 0.010, 0.025), rot_x_deg=-22.0, bevel=0.001)
     finalize_bm(bm_metal, "Pistol_Slide", col, mats["Mat_Weapon_Gunmetal"], uv_scale=6.0)
 
-    create_empty("MuzzlePoint", col, loc=(0.0, -0.178, 0.092))
+    create_empty("MuzzlePoint", col, loc=(0.0, -0.205, 0.098))
 
 
 # ==============================================================================
-# 2. WEAPON_HUNTINGRIFLE.FBX (1.12m long, grip at (0,0,0), barrel points Blender -Y)
+# 2. WEAPON_HUNTINGRIFLE.FBX (~1.05m long, grip at (0,0,0), barrel points Blender -Y)
 # ==============================================================================
 def build_hunting_rifle(mats):
     col = make_collection("02_Weapon_HuntingRifle")
@@ -167,43 +167,43 @@ def build_hunting_rifle(mats):
     # Walnut stock & forend
     bm_wood = bmesh.new()
     # Buttstock extending +Y behind hand
-    add_box(bm_wood, (0.0, 0.185, 0.018), (0.038, 0.250, 0.110), rot_x_deg=6.0, bevel=0.004)
+    add_box(bm_wood, (0.0, 0.180, 0.018), (0.042, 0.240, 0.116), rot_x_deg=6.0, bevel=0.004)
     # Pistol-style stock wrist / grip at (0,0,0)
-    add_box(bm_wood, (0.0, 0.018, 0.012), (0.036, 0.068, 0.088), rot_x_deg=-26.0, bevel=0.004)
+    add_box(bm_wood, (0.0, 0.016, 0.012), (0.040, 0.072, 0.092), rot_x_deg=-26.0, bevel=0.004)
     # Receiver bed & slender forend extending forward (-Y)
-    add_box(bm_wood, (0.0, -0.220, 0.046), (0.040, 0.440, 0.050), bevel=0.004)
+    add_box(bm_wood, (0.0, -0.210, 0.048), (0.044, 0.415, 0.054), bevel=0.004)
     finalize_bm(bm_wood, "Rifle_WoodStock", col, mats["Mat_Weapon_RifleWood"], uv_scale=3.0)
 
     # Gunmetal receiver, long tapered barrel, bolt handle, trigger guard, scope body
     bm_metal = bmesh.new()
     # Cylindrical action receiver
-    add_cyl_y(bm_metal, (0.0, -0.110, 0.082), 0.022, 0.230, segs=14)
-    # Long tapered barrel (-Y from -0.22 to -0.78)
-    add_cyl_y(bm_metal, (0.0, -0.500, 0.084), 0.014, 0.560, segs=12, radius2=0.011)
+    add_cyl_y(bm_metal, (0.0, -0.105, 0.086), 0.024, 0.220, segs=14)
+    # Long tapered barrel (-Y from -0.215 to -0.735 -> ~1.05m total rifle length)
+    add_cyl_y(bm_metal, (0.0, -0.475, 0.088), 0.015, 0.520, segs=12, radius2=0.012)
     # Front sight blade
-    add_box(bm_metal, (0.0, -0.755, 0.104), (0.005, 0.016, 0.016), bevel=0.001)
-    # Bolt handle sticking right (+X or -X)
-    add_box(bm_metal, (-0.036, -0.055, 0.080), (0.040, 0.012, 0.012), bevel=0.002)
+    add_box(bm_metal, (0.0, -0.715, 0.108), (0.006, 0.016, 0.018), bevel=0.001)
+    # Bolt handle sticking right
+    add_box(bm_metal, (-0.038, -0.055, 0.084), (0.044, 0.013, 0.013), bevel=0.002)
     # Trigger guard + trigger
-    add_box(bm_metal, (0.0, -0.060, 0.018), (0.014, 0.064, 0.006), bevel=0.001)
-    add_box(bm_metal, (0.0, -0.090, 0.032), (0.014, 0.008, 0.028), bevel=0.001)
-    add_box(bm_metal, (0.0, -0.058, 0.036), (0.006, 0.008, 0.024), rot_x_deg=-20.0, bevel=0.001)
+    add_box(bm_metal, (0.0, -0.058, 0.018), (0.016, 0.066, 0.007), bevel=0.001)
+    add_box(bm_metal, (0.0, -0.088, 0.034), (0.016, 0.008, 0.030), bevel=0.001)
+    add_box(bm_metal, (0.0, -0.056, 0.038), (0.007, 0.009, 0.026), rot_x_deg=-20.0, bevel=0.001)
     # Scope mounts
-    add_box(bm_metal, (0.0, -0.065, 0.112), (0.022, 0.022, 0.028), bevel=0.002)
-    add_box(bm_metal, (0.0, -0.175, 0.112), (0.022, 0.022, 0.028), bevel=0.002)
+    add_box(bm_metal, (0.0, -0.062, 0.118), (0.024, 0.024, 0.030), bevel=0.002)
+    add_box(bm_metal, (0.0, -0.172, 0.118), (0.024, 0.024, 0.030), bevel=0.002)
     # Scope main tube + ocular bell + objective bell
-    add_cyl_y(bm_metal, (0.0, -0.120, 0.132), 0.016, 0.240, segs=14)
-    add_cyl_y(bm_metal, (0.0, -0.255, 0.132), 0.024, 0.060, segs=14)
-    add_cyl_y(bm_metal, (0.0,  0.010, 0.132), 0.021, 0.045, segs=14)
+    add_cyl_y(bm_metal, (0.0, -0.118, 0.140), 0.018, 0.250, segs=14)
+    add_cyl_y(bm_metal, (0.0, -0.258, 0.140), 0.027, 0.062, segs=14)
+    add_cyl_y(bm_metal, (0.0,  0.014, 0.140), 0.023, 0.048, segs=14)
     finalize_bm(bm_metal, "Rifle_MetalAndScope", col, mats["Mat_Weapon_Gunmetal"], uv_scale=4.0)
 
     # Scope tinted lenses
     bm_lens = bmesh.new()
-    add_cyl_y(bm_lens, (0.0, -0.285, 0.132), 0.020, 0.006, segs=12)
-    add_cyl_y(bm_lens, (0.0,  0.032, 0.132), 0.017, 0.006, segs=12)
+    add_cyl_y(bm_lens, (0.0, -0.289, 0.140), 0.022, 0.006, segs=12)
+    add_cyl_y(bm_lens, (0.0,  0.038, 0.140), 0.019, 0.006, segs=12)
     finalize_bm(bm_lens, "Rifle_ScopeLenses", col, mats["Mat_Weapon_ScopeLens"], uv_scale=4.0)
 
-    create_empty("MuzzlePoint", col, loc=(0.0, -0.788, 0.084))
+    create_empty("MuzzlePoint", col, loc=(0.0, -0.740, 0.088))
 
 
 # ==============================================================================

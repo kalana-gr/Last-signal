@@ -2,6 +2,7 @@ using System.Collections;
 using LastSignal.Missions;
 using LastSignal.Player;
 using LastSignal.UI;
+using LastSignal.Wildlife;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -15,12 +16,21 @@ namespace LastSignal.Combat
         SubjectZero
     }
 
+    public enum CreatureState
+    {
+        Patrol,
+        RoarIntro,
+        Chase,
+        Attack,
+        ReturnToLeash,
+        Dead
+    }
+
     /// <summary>
     /// Controls custom AI & signature combat behaviors for all 4 Phase 7 creatures:
-    /// - Abnormal Wolf: 18m aggro, Jump-and-Bite pounce (3.8-7.5m), fast Run-and-Bite.
-    /// - Mutated Bear: Boss health bar, Arm Swipe (arc + knockback) & Deadly Bite lunge.
-    /// - Werewolf (SS Horizon): Boss bar, immediate ship pursuit, 85% melee/stone resistance with retaliation + tactical toast.
-    /// - Subject Zero (Nuclear Lab): Boss bar, Hand Smash, Throws Debris Objects (BossThrownObject), Grabs & Throws Chris across Reactor Hall.
+    /// - Smooth NavMesh velocity-driven Walk/Run Animator blending across Patrol, ReturnToLeash, and Chase.
+    /// - Encounter-gated Boss Health Bar activation (zero premature boss bars through walls).
+    /// - Post-death raycast floor-snapping coroutine compensating for animation/hip offsets.
     /// </summary>
     [RequireComponent(typeof(NavMeshAgent))]
     [RequireComponent(typeof(HealthComponent))]
@@ -44,24 +54,29 @@ namespace LastSignal.Combat
         private NavMeshAgent _agent;
         private HealthComponent _health;
         private Animator _animator;
-        private Collider _mainCollider;
+        private Collider[] _allColliders;
+        private SkinnedMeshRenderer[] _skinnedMeshes;
         private Transform _playerTr;
         private ChrisThirdPersonController _playerCtrl;
         private PlayerSurvivalSystem _playerSurv;
 
         private Vector3 _spawnPos;
         private Quaternion _spawnRot;
+        private CreatureState _state = CreatureState.Patrol;
         private bool _aggro;
         private bool _isAttacking;
         private bool _hasRoared;
+        private float _roarTimer;
         private float _primaryCd;
         private float _specialCd;
         private float _throwCd;
         private float _patrolTimer;
         private float _staggerTimer;
+        private float _hitAnimCd;
         private float _werewolfHintTimer;
         private Vector3 _patrolTarget;
         private Coroutine _activeAttackRoutine;
+        private Coroutine _deathSnapRoutine;
         private AudioClip _roarClip;
         private AudioClip _hitClip;
 
@@ -74,6 +89,10 @@ namespace LastSignal.Combat
         private static readonly int HashIsDead = Animator.StringToHash("IsDead");
 
         public CreatureArchetype Archetype => archetype;
+        public CreatureState CurrentState => _state;
+        public EncounterZoneHook EncounterHook => encounterHook;
+
+        public void SetEncounterHook(EncounterZoneHook hook) => encounterHook = hook;
 
         public void Configure(
             CreatureArchetype type,
@@ -106,13 +125,15 @@ namespace LastSignal.Combat
             _agent = GetComponent<NavMeshAgent>();
             _health = GetComponent<HealthComponent>();
             _animator = GetComponentInChildren<Animator>(true);
-            _mainCollider = GetComponent<Collider>();
+            _allColliders = GetComponentsInChildren<Collider>(true);
+            _skinnedMeshes = GetComponentsInChildren<SkinnedMeshRenderer>(true);
             _spawnPos = transform.position;
             _spawnRot = transform.rotation;
 
             if (_animator != null)
             {
                 _animator.applyRootMotion = false;
+                _animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             }
 
             _roarClip = BuildRoarClip(archetype == CreatureArchetype.SubjectZero ? 54f : archetype == CreatureArchetype.MutatedBear ? 68f : 92f);
@@ -164,17 +185,31 @@ namespace LastSignal.Combat
                 StopCoroutine(_activeAttackRoutine);
                 _activeAttackRoutine = null;
             }
+            if (_deathSnapRoutine != null)
+            {
+                StopCoroutine(_deathSnapRoutine);
+                _deathSnapRoutine = null;
+            }
 
+            _state = CreatureState.Patrol;
             _aggro = false;
             _isAttacking = false;
             _hasRoared = false;
+            _roarTimer = 0f;
             _primaryCd = 0f;
             _specialCd = 0f;
             _throwCd = 0f;
             _staggerTimer = 0f;
+            _hitAnimCd = 0f;
 
             _health.ResetFullHealth();
-            if (_mainCollider != null) _mainCollider.enabled = true;
+            if (_allColliders != null)
+            {
+                for (int i = 0; i < _allColliders.Length; i++)
+                {
+                    if (_allColliders[i] != null) _allColliders[i].enabled = true;
+                }
+            }
 
             if (_agent != null)
             {
@@ -201,19 +236,20 @@ namespace LastSignal.Combat
 
         private void Update()
         {
-            if (_health.IsDead) return;
+            if (_health.IsDead || _state == CreatureState.Dead) return;
             if (_playerTr == null) FindPlayerLinks();
 
             if (_primaryCd > 0f) _primaryCd -= Time.deltaTime;
             if (_specialCd > 0f) _specialCd -= Time.deltaTime;
             if (_throwCd > 0f) _throwCd -= Time.deltaTime;
+            if (_hitAnimCd > 0f) _hitAnimCd -= Time.deltaTime;
             if (_werewolfHintTimer > 0f) _werewolfHintTimer -= Time.deltaTime;
 
             if (_staggerTimer > 0f)
             {
                 _staggerTimer -= Time.deltaTime;
                 if (_agent != null && _agent.enabled) _agent.isStopped = true;
-                UpdateAnimatorSpeed(0f);
+                UpdateAnimator(0f);
                 return;
             }
 
@@ -222,34 +258,61 @@ namespace LastSignal.Combat
                 if (_aggro)
                 {
                     _aggro = false;
+                    _state = CreatureState.ReturnToLeash;
                     if (showBossBar) SurvivalHUD.Instance?.HideBossHealth(this);
                 }
-                IdleOrPatrol();
-                return;
             }
 
-            if (_isAttacking) return;
+            if (_isAttacking || _state == CreatureState.Attack) return;
+
+            if (_state == CreatureState.RoarIntro)
+            {
+                _roarTimer -= Time.deltaTime;
+                if (_agent != null && _agent.enabled) _agent.isStopped = true;
+                FacePlayerSmooth(10f);
+                UpdateAnimator(0f);
+                if (_roarTimer <= 0f)
+                {
+                    _state = CreatureState.Chase;
+                    if (_agent != null && _agent.enabled) _agent.isStopped = false;
+                }
+                return;
+            }
 
             float distToPlayer = _playerTr != null ? Vector3.Distance(transform.position, _playerTr.position) : 999f;
             float distFromHome = Vector3.Distance(transform.position, _spawnPos);
 
-            if (!_aggro && distToPlayer <= detectionRange)
+            // Bosses with an EncounterZoneHook ONLY aggro via Encounter trigger or direct damage (never through cave/ship walls).
+            bool allowProximityAggro = !(showBossBar && encounterHook != null);
+            if (!_aggro && allowProximityAggro && _playerSurv != null && !_playerSurv.IsDead)
             {
-                BeginAggro();
-                encounterHook?.ForceTriggerFromCombat();
+                if (distToPlayer <= detectionRange && HasClearSightToPlayer())
+                {
+                    BeginAggro();
+                    encounterHook?.ForceTriggerFromCombat();
+                }
             }
-            else if (_aggro && distFromHome > leashRadius && distToPlayer > detectionRange * 1.35f)
+            else if (_aggro && (distFromHome > leashRadius || distToPlayer > leashRadius + 8f))
             {
                 _aggro = false;
+                _state = CreatureState.ReturnToLeash;
                 if (showBossBar) SurvivalHUD.Instance?.HideBossHealth(this);
             }
 
-            if (_aggro && _playerTr != null)
+            if (_state == CreatureState.ReturnToLeash)
             {
+                ReturnToLeashUpdate(distFromHome);
+                return;
+            }
+
+            if (_aggro && _playerTr != null && _playerSurv != null && !_playerSurv.IsDead)
+            {
+                _state = CreatureState.Chase;
                 RunCombatBehavior(distToPlayer);
             }
             else
             {
+                _state = CreatureState.Patrol;
                 IdleOrPatrol();
             }
         }
@@ -261,14 +324,19 @@ namespace LastSignal.Combat
             {
                 SurvivalHUD.Instance?.ShowBossHealth(this, displayName, _health.CurrentHealth, _health.MaxHealth);
             }
-            if (!_hasRoared)
+
+            if (!_hasRoared && (archetype == CreatureArchetype.Werewolf || archetype == CreatureArchetype.MutatedBear || archetype == CreatureArchetype.SubjectZero))
             {
                 _hasRoared = true;
-                if (archetype == CreatureArchetype.Werewolf || archetype == CreatureArchetype.MutatedBear || archetype == CreatureArchetype.SubjectZero)
-                {
-                    if (_animator != null) _animator.SetTrigger(HashRoar);
-                    if (_roarClip != null) AudioSource.PlayClipAtPoint(_roarClip, transform.position + Vector3.up * 1.6f, 0.78f);
-                }
+                _state = CreatureState.RoarIntro;
+                _roarTimer = 0.68f;
+                if (_agent != null && _agent.enabled) _agent.isStopped = true;
+                if (_animator != null) _animator.SetTrigger(HashRoar);
+                if (_roarClip != null) AudioSource.PlayClipAtPoint(_roarClip, transform.position + Vector3.up * 1.6f, 0.78f);
+            }
+            else
+            {
+                _state = CreatureState.Chase;
             }
         }
 
@@ -279,10 +347,10 @@ namespace LastSignal.Combat
             _agent.speed = patrolSpeed;
             _agent.isStopped = false;
             _patrolTimer -= Time.deltaTime;
-            if (_patrolTimer <= 0f || (!_agent.pathPending && _agent.remainingDistance < 0.7f))
+            if (_patrolTimer <= 0f || (!_agent.pathPending && _agent.remainingDistance < 0.75f))
             {
-                _patrolTimer = Random.Range(3.2f, 6.0f);
-                Vector2 offset = Random.insideUnitCircle * 5.5f;
+                _patrolTimer = Random.Range(2.8f, 5.2f);
+                Vector2 offset = Random.insideUnitCircle * 5.2f;
                 Vector3 cand = _spawnPos + new Vector3(offset.x, 0f, offset.y);
                 if (NavMesh.SamplePosition(cand, out NavMeshHit hit, 5f, NavMesh.AllAreas))
                 {
@@ -291,8 +359,26 @@ namespace LastSignal.Combat
                 }
             }
 
-            float norm = _agent.velocity.magnitude / Mathf.Max(0.5f, chaseSpeed);
-            UpdateAnimatorSpeed(Mathf.Clamp(norm, 0f, 0.45f));
+            float vel = _agent.velocity.magnitude;
+            float normWalk = vel > 0.10f ? Mathf.Clamp((vel / Mathf.Max(0.4f, patrolSpeed)) * 0.42f, 0.28f, 0.45f) : 0f;
+            UpdateAnimator(normWalk);
+        }
+
+        private void ReturnToLeashUpdate(float distFromHome)
+        {
+            if (_agent == null || !_agent.enabled) return;
+            _agent.speed = patrolSpeed * 1.25f;
+            _agent.isStopped = false;
+            _agent.SetDestination(_spawnPos);
+
+            float vel = _agent.velocity.magnitude;
+            float normWalk = vel > 0.10f ? Mathf.Clamp((vel / Mathf.Max(0.4f, patrolSpeed)) * 0.44f, 0.30f, 0.50f) : 0f;
+            UpdateAnimator(normWalk);
+
+            if (distFromHome <= 2.2f)
+            {
+                _state = CreatureState.Patrol;
+            }
         }
 
         private void RunCombatBehavior(float dist)
@@ -312,7 +398,7 @@ namespace LastSignal.Combat
                         _activeAttackRoutine = StartCoroutine(SimpleMeleeRoutine(
                             triggerHash: HashAttack1,
                             windupSec: 0.24f,
-                            recoverSec: 0.42f,
+                            recoverSec: 0.40f,
                             cooldown: 1.30f,
                             reach: 2.55f,
                             damage: 12f,
@@ -326,17 +412,15 @@ namespace LastSignal.Combat
                 case CreatureArchetype.MutatedBear:
                     if (dist <= 3.15f && _specialCd <= 0f)
                     {
-                        // Alternating Deadly Bite lunge!
                         _activeAttackRoutine = StartCoroutine(BearDeadlyBiteRoutine());
                         return;
                     }
                     if (dist <= 3.25f && _primaryCd <= 0f)
                     {
-                        // Heavy Arm Swipe arc
                         _activeAttackRoutine = StartCoroutine(SimpleMeleeRoutine(
                             triggerHash: HashAttack1,
-                            windupSec: 0.36f,
-                            recoverSec: 0.56f,
+                            windupSec: 0.34f,
+                            recoverSec: 0.52f,
                             cooldown: 1.85f,
                             reach: 3.45f,
                             damage: 24f,
@@ -353,7 +437,7 @@ namespace LastSignal.Combat
                         _activeAttackRoutine = StartCoroutine(SimpleMeleeRoutine(
                             triggerHash: HashAttack1,
                             windupSec: 0.26f,
-                            recoverSec: 0.48f,
+                            recoverSec: 0.44f,
                             cooldown: 1.40f,
                             reach: 2.95f,
                             damage: 22f,
@@ -374,8 +458,8 @@ namespace LastSignal.Combat
                     {
                         _activeAttackRoutine = StartCoroutine(SimpleMeleeRoutine(
                             triggerHash: HashAttack1,
-                            windupSec: 0.42f,
-                            recoverSec: 0.65f,
+                            windupSec: 0.40f,
+                            recoverSec: 0.60f,
                             cooldown: 2.20f,
                             reach: 3.35f,
                             damage: 28f,
@@ -397,22 +481,23 @@ namespace LastSignal.Combat
             _agent.SetDestination(_playerTr.position);
             FacePlayerSmooth(10f);
 
-            float normSpd = _agent.velocity.magnitude / Mathf.Max(0.5f, chaseSpeed);
-            UpdateAnimatorSpeed(Mathf.Clamp01(Mathf.Max(0.45f, normSpd)));
+            float vel = _agent.velocity.magnitude;
+            float normRun = vel > 0.15f ? Mathf.Clamp(vel / Mathf.Max(0.5f, chaseSpeed), 0.55f, 1.0f) : 0f;
+            UpdateAnimator(normRun);
         }
 
         private IEnumerator WolfJumpBiteRoutine()
         {
             _isAttacking = true;
+            _state = CreatureState.Attack;
             _specialCd = 4.5f;
             _primaryCd = 1.1f;
 
             if (_agent != null && _agent.enabled) _agent.isStopped = true;
-            UpdateAnimatorSpeed(0f);
+            UpdateAnimator(0f);
 
-            // Brief crouch telegraph
             float t = 0f;
-            while (t < 0.28f)
+            while (t < 0.26f)
             {
                 t += Time.deltaTime;
                 FacePlayerSmooth(16f);
@@ -471,18 +556,20 @@ namespace LastSignal.Combat
                 _agent.isStopped = false;
             }
 
-            yield return new WaitForSeconds(0.24f);
+            yield return new WaitForSeconds(0.22f);
             _isAttacking = false;
+            if (!_health.IsDead) _state = CreatureState.Chase;
         }
 
         private IEnumerator BearDeadlyBiteRoutine()
         {
             _isAttacking = true;
+            _state = CreatureState.Attack;
             _specialCd = 5.2f;
             _primaryCd = 1.6f;
 
             if (_agent != null && _agent.enabled) _agent.isStopped = true;
-            UpdateAnimatorSpeed(0f);
+            UpdateAnimator(0f);
 
             if (_animator != null) _animator.SetTrigger(HashRoar);
             if (_roarClip != null) AudioSource.PlayClipAtPoint(_roarClip, transform.position + Vector3.up * 1.6f, 0.78f);
@@ -506,18 +593,20 @@ namespace LastSignal.Combat
                 ApplyDamageToPlayer(36f, dir * 4.5f + Vector3.up * 1.4f, 0.34f);
             }
 
-            yield return new WaitForSeconds(0.55f);
+            yield return new WaitForSeconds(0.50f);
             if (_agent != null && _agent.enabled) _agent.isStopped = false;
             _isAttacking = false;
+            if (!_health.IsDead) _state = CreatureState.Chase;
         }
 
         private IEnumerator SubjectZeroThrowObjectRoutine()
         {
             _isAttacking = true;
+            _state = CreatureState.Attack;
             _throwCd = 5.5f;
 
             if (_agent != null && _agent.enabled) _agent.isStopped = true;
-            UpdateAnimatorSpeed(0f);
+            UpdateAnimator(0f);
 
             if (_animator != null) _animator.SetTrigger(HashAttack2);
             float t = 0f;
@@ -536,7 +625,6 @@ namespace LastSignal.Combat
                 float dist = toT.magnitude;
                 float speed = 20f;
                 float flightTime = dist / speed;
-                // Compensate for -14 gravity in BossThrownObject
                 Vector3 launchVel = (toT / Mathf.Max(0.15f, flightTime)) + Vector3.up * (0.5f * 14.0f * flightTime);
 
                 GameObject debris = thrownDebrisPrefab != null
@@ -547,19 +635,21 @@ namespace LastSignal.Combat
                 proj.Launch(launchVel, gameObject, 24f);
             }
 
-            yield return new WaitForSeconds(0.50f);
+            yield return new WaitForSeconds(0.45f);
             if (_agent != null && _agent.enabled) _agent.isStopped = false;
             _isAttacking = false;
+            if (!_health.IsDead) _state = CreatureState.Chase;
         }
 
         private IEnumerator SubjectZeroGrabAndThrowPlayerRoutine()
         {
             _isAttacking = true;
+            _state = CreatureState.Attack;
             _specialCd = 8.0f;
             _primaryCd = 2.0f;
 
             if (_agent != null && _agent.enabled) _agent.isStopped = true;
-            UpdateAnimatorSpeed(0f);
+            UpdateAnimator(0f);
 
             if (_animator != null) _animator.SetTrigger(HashRoar);
             if (_roarClip != null) AudioSource.PlayClipAtPoint(_roarClip, transform.position + Vector3.up * 2.0f, 0.85f);
@@ -585,9 +675,10 @@ namespace LastSignal.Combat
                 SurvivalHUD.Instance?.ShowToast("HURLED ACROSS THE REACTOR HALL!", 1.8f);
             }
 
-            yield return new WaitForSeconds(0.70f);
+            yield return new WaitForSeconds(0.65f);
             if (_agent != null && _agent.enabled) _agent.isStopped = false;
             _isAttacking = false;
+            if (!_health.IsDead) _state = CreatureState.Chase;
         }
 
         private IEnumerator SimpleMeleeRoutine(
@@ -602,10 +693,11 @@ namespace LastSignal.Combat
             float lungeDist)
         {
             _isAttacking = true;
+            _state = CreatureState.Attack;
             _primaryCd = cooldown;
 
             if (_agent != null && _agent.enabled) _agent.isStopped = true;
-            UpdateAnimatorSpeed(0f);
+            UpdateAnimator(0f);
 
             if (_animator != null) _animator.SetTrigger(triggerHash);
 
@@ -637,6 +729,7 @@ namespace LastSignal.Combat
             yield return new WaitForSeconds(recoverSec);
             if (_agent != null && _agent.enabled) _agent.isStopped = false;
             _isAttacking = false;
+            if (!_health.IsDead) _state = CreatureState.Chase;
         }
 
         private IEnumerator LungeForwardRoutine(float dist, float dur)
@@ -677,7 +770,7 @@ namespace LastSignal.Combat
 
             if (type == DamageType.Rifle)
             {
-                _staggerTimer = Mathf.Max(_staggerTimer, 0.45f);
+                _staggerTimer = Mathf.Max(_staggerTimer, 0.42f);
                 return amount * 1.25f;
             }
 
@@ -691,7 +784,7 @@ namespace LastSignal.Combat
             if (_animator != null) _animator.SetTrigger(HashAttack2);
             if (Vector3.Distance(transform.position, _playerTr.position) <= 3.3f)
             {
-                Vector3 away = (_playerTr.position - transform.position);
+                Vector3 away = _playerTr.position - transform.position;
                 away.y = 0f;
                 away = away.sqrMagnitude > 0.001f ? away.normalized : transform.forward;
                 ApplyDamageToPlayer(16f, away * 7.5f + Vector3.up * 2.2f, 0.30f);
@@ -711,8 +804,10 @@ namespace LastSignal.Combat
                 SurvivalHUD.Instance?.ShowBossHealth(this, displayName, _health.CurrentHealth, _health.MaxHealth);
             }
 
-            if (_animator != null && !_isAttacking)
+            // Throttle hit reaction so gunfire never freezes locomotion into sliding
+            if (_animator != null && !_isAttacking && _state != CreatureState.RoarIntro && _hitAnimCd <= 0f)
             {
+                _hitAnimCd = 1.6f;
                 _animator.SetTrigger(HashHit);
             }
             if (_hitClip != null)
@@ -720,7 +815,6 @@ namespace LastSignal.Combat
                 AudioSource.PlayClipAtPoint(_hitClip, transform.position + Vector3.up * 1.2f, 0.45f);
             }
 
-            // Hunting Rifle delivers strong impact pushback
             if (type == DamageType.Rifle && _agent != null && _agent.enabled)
             {
                 Vector3 flatPush = new Vector3(hitDir.x, 0f, hitDir.z);
@@ -739,13 +833,21 @@ namespace LastSignal.Combat
                 _activeAttackRoutine = null;
             }
 
+            _state = CreatureState.Dead;
             _isAttacking = false;
+
             if (_agent != null && _agent.enabled)
             {
                 _agent.isStopped = true;
                 _agent.enabled = false;
             }
-            if (_mainCollider != null) _mainCollider.enabled = false;
+            if (_allColliders != null)
+            {
+                for (int i = 0; i < _allColliders.Length; i++)
+                {
+                    if (_allColliders[i] != null) _allColliders[i].enabled = false;
+                }
+            }
 
             if (_animator != null)
             {
@@ -759,6 +861,83 @@ namespace LastSignal.Combat
             }
 
             encounterHook?.NotifyCreatureDied(this);
+
+            if (_deathSnapRoutine != null) StopCoroutine(_deathSnapRoutine);
+            _deathSnapRoutine = StartCoroutine(SnapDeadBodyToGroundRoutine());
+        }
+
+        private IEnumerator SnapDeadBodyToGroundRoutine()
+        {
+            float floorY = FindSolidFloorY(transform.position);
+            float initialY = transform.position.y;
+
+            if (_skinnedMeshes != null)
+            {
+                for (int i = 0; i < _skinnedMeshes.Length; i++)
+                {
+                    if (_skinnedMeshes[i] != null) _skinnedMeshes[i].updateWhenOffscreen = true;
+                }
+            }
+
+            Renderer[] renderers = GetComponentsInChildren<Renderer>(true);
+            float elapsed = 0f;
+            const float settleDuration = 2.2f;
+
+            while (elapsed < settleDuration && _health.IsDead)
+            {
+                elapsed += Time.deltaTime;
+
+                float minRendererY = float.MaxValue;
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    Renderer r = renderers[i];
+                    if (r == null || !r.enabled) continue;
+                    if (r.bounds.min.y < minRendererY)
+                    {
+                        minRendererY = r.bounds.min.y;
+                    }
+                }
+
+                if (minRendererY < float.MaxValue)
+                {
+                    float deltaY = floorY - minRendererY;
+                    float targetRootY = Mathf.Clamp(transform.position.y + deltaY, initialY - 1.5f, initialY + 0.35f);
+                    Vector3 pos = transform.position;
+                    pos.y = Mathf.MoveTowards(pos.y, targetRootY, Time.deltaTime * 2.8f);
+                    transform.position = pos;
+                }
+
+                yield return null;
+            }
+        }
+
+        private float FindSolidFloorY(Vector3 worldPos)
+        {
+            Vector3 rayStart = worldPos + Vector3.up * 1.4f;
+            RaycastHit[] hits = Physics.RaycastAll(rayStart, Vector3.down, 7.0f, ~0, QueryTriggerInteraction.Ignore);
+            float bestY = float.MinValue;
+            bool found = false;
+
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider c = hits[i].collider;
+                if (c == null) continue;
+                if (c.transform.IsChildOf(transform)) continue;
+                if (c.CompareTag("Player") || c.GetComponentInParent<CreatureAI>() != null || c.GetComponentInParent<WildlifeAI>() != null) continue;
+
+                if (hits[i].point.y > bestY)
+                {
+                    bestY = hits[i].point.y;
+                    found = true;
+                }
+            }
+
+            if (found) return bestY;
+            if (Terrain.activeTerrain != null)
+            {
+                return Terrain.activeTerrain.SampleHeight(worldPos) + Terrain.activeTerrain.transform.position.y;
+            }
+            return worldPos.y;
         }
 
         private void ApplyDamageToPlayer(float damage, Vector3 knockbackVel, float shakeIntensity)
@@ -799,10 +978,10 @@ namespace LastSignal.Combat
             }
         }
 
-        private void UpdateAnimatorSpeed(float normSpeed)
+        private void UpdateAnimator(float targetNormSpeed)
         {
             if (_animator == null) return;
-            _animator.SetFloat(HashSpeed, normSpeed, 0.12f, Time.deltaTime);
+            _animator.SetFloat(HashSpeed, targetNormSpeed, 0.10f, Time.deltaTime);
         }
 
         private void FindPlayerLinks()

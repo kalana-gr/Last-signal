@@ -17,6 +17,7 @@ namespace LastSignal.Editor
         public const string ChrisTexturesDir = ChrisRootDir + "/Textures";
         public const string ChrisControllerPath = ChrisRootDir + "/AC_Chris.controller";
         public const string LeftArmMaskPath = ChrisRootDir + "/Mask_LeftArmTorch.mask";
+        public const string RightArmMaskPath = ChrisRootDir + "/Mask_RightArmWeapon.mask";
 
         private struct AnimSpec
         {
@@ -505,6 +506,27 @@ namespace LastSignal.Editor
             return mask;
         }
 
+        private static AvatarMask GetOrCreateRightArmMask()
+        {
+            AvatarMask mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(RightArmMaskPath);
+            if (mask == null)
+            {
+                mask = new AvatarMask();
+                AssetDatabase.CreateAsset(mask, RightArmMaskPath);
+            }
+
+            int partCount = (int)AvatarMaskBodyPart.LastBodyPart;
+            for (int i = 0; i < partCount; i++)
+            {
+                AvatarMaskBodyPart part = (AvatarMaskBodyPart)i;
+                bool enable = part == AvatarMaskBodyPart.RightArm || part == AvatarMaskBodyPart.RightFingers;
+                mask.SetHumanoidBodyPartActive(part, enable);
+            }
+            EditorUtility.SetDirty(mask);
+            AssetDatabase.SaveAssets();
+            return mask;
+        }
+
         private static AnimatorController BuildAnimatorController(Dictionary<string, AnimationClip> clips)
         {
             AnimatorController ac = AssetDatabase.LoadAssetAtPath<AnimatorController>(ChrisControllerPath);
@@ -655,15 +677,18 @@ namespace LastSignal.Editor
                 tRespawn.duration = 0.12f;
             }
 
-            // 6. Snappy Hunting & Combat Triggers (Knife Slash & Stone Throw + Rifle)
-            AddOneShotCombatState(sm, locoState, clips, "AttackMelee",   "AttackMelee",   exitTime: 0.58f, speed: 1.65f);
-            AddOneShotCombatState(sm, locoState, clips, "AttackUnarmed", "AttackUnarmed", exitTime: 0.55f, speed: 1.50f);
-            AddOneShotCombatState(sm, locoState, clips, "FireRifle",     "FireRifle",     exitTime: 0.85f, speed: 1.00f);
+            // 6. Snappy Hunting & Combat Triggers (Knife Slash mirrored onto Right Arm!)
+            AddOneShotCombatState(sm, locoState, clips, "AttackMelee",   "AttackMelee",   exitTime: 0.58f, speed: 1.65f, mirror: true);
+            AddOneShotCombatState(sm, locoState, clips, "AttackUnarmed", "AttackUnarmed", exitTime: 0.55f, speed: 1.50f, mirror: false);
+            AddOneShotCombatState(sm, locoState, clips, "FireRifle",     "FireRifle",     exitTime: 0.72f, speed: 1.35f, mirror: false);
 
-            // 7. Layer 1: Upper-Body Left-Arm Flashlight Hold IK Layer
+            // 7. Layer 1: Upper-Body Left-Arm Flashlight Hold IK Layer + Layer 2: Right-Arm Firearm IK Layer
             AvatarMask leftMask = GetOrCreateLeftArmMask();
+            AvatarMask rightMask = GetOrCreateRightArmMask();
             ac.AddLayer("LeftArm_Torch");
+            ac.AddLayer("RightArm_Weapon");
             AnimatorControllerLayer[] allLayers = ac.layers;
+
             allLayers[1].avatarMask = leftMask;
             allLayers[1].defaultWeight = 1.0f;
             allLayers[1].blendingMode = AnimatorLayerBlendingMode.Override;
@@ -671,11 +696,20 @@ namespace LastSignal.Editor
             AnimatorState torchOverlayState = allLayers[1].stateMachine.AddState("LeftArm_IK_Holder");
             torchOverlayState.motion = null;
             allLayers[1].stateMachine.defaultState = torchOverlayState;
+
+            allLayers[2].avatarMask = rightMask;
+            allLayers[2].defaultWeight = 1.0f;
+            allLayers[2].blendingMode = AnimatorLayerBlendingMode.Override;
+            allLayers[2].iKPass = true;
+            AnimatorState weaponOverlayState = allLayers[2].stateMachine.AddState("RightArm_IK_Holder");
+            weaponOverlayState.motion = null;
+            allLayers[2].stateMachine.defaultState = weaponOverlayState;
+
             ac.layers = allLayers;
 
             EditorUtility.SetDirty(ac);
             AssetDatabase.SaveAssets();
-            Debug.Log($"[PASS] Built AnimatorController '{ChrisControllerPath}' (Layers={ac.layers.Length}, FootIK={locoState.iKOnFeet}, TorchLayerIK={ac.layers[1].iKPass}).");
+            Debug.Log($"[PASS] Built AnimatorController '{ChrisControllerPath}' (Layers={ac.layers.Length}, FootIK={locoState.iKOnFeet}, TorchLayerIK={ac.layers[1].iKPass}, WeaponLayerIK={ac.layers[2].iKPass}).");
             return ac;
         }
 
@@ -686,12 +720,14 @@ namespace LastSignal.Editor
             string stateAndParamName,
             string clipKey,
             float exitTime,
-            float speed)
+            float speed,
+            bool mirror = false)
         {
             if (!clips.TryGetValue(clipKey, out AnimationClip clip)) return;
             AnimatorState state = sm.AddState(stateAndParamName);
             state.motion = clip;
             state.speed = speed;
+            state.mirror = mirror;
 
             var tIn = locoState.AddTransition(state);
             tIn.AddCondition(AnimatorConditionMode.If, 0f, stateAndParamName);

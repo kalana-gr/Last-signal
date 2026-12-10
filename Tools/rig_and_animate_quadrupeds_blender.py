@@ -343,13 +343,26 @@ def enforce_clean_vertex_weights(mesh_obj, arm_obj, force_all=False):
 # ==============================================================================
 # 7 NLA CLIPS (30 FPS) FOR WOLF
 # ==============================================================================
-def pose_euler(arm_obj, bone_name, rx=0.0, ry=0.0, rz=0.0, loc=(0.0, 0.0, 0.0)):
+def pose_euler(arm_obj, bone_name, rx=0.0, ry=0.0, rz=0.0, world_loc=(0.0, 0.0, 0.0)):
     pb = arm_obj.pose.bones.get(bone_name)
-    if pb is None:
+    db = arm_obj.data.bones.get(bone_name)
+    if pb is None or db is None:
         return
-    pb.rotation_mode = "XYZ"
-    pb.rotation_euler = (math.radians(rx), math.radians(ry), math.radians(rz))
-    pb.location = Vector(loc)
+    rest = db.matrix_local.to_3x3()
+    rest_inv = rest.inverted()
+    if abs(rx) > 1e-4 or abs(ry) > 1e-4 or abs(rz) > 1e-4:
+        r_world = Euler((math.radians(rx), math.radians(ry), math.radians(rz)), "XYZ").to_matrix()
+        r_local = rest_inv @ r_world @ rest
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler = r_local.to_euler("XYZ")
+    else:
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+
+    if any(abs(c) > 1e-5 for c in world_loc):
+        pb.location = rest_inv @ Vector(world_loc)
+    else:
+        pb.location = Vector((0.0, 0.0, 0.0))
 
 
 def clear_pose(arm_obj):
@@ -410,19 +423,19 @@ def anim_idle(arm, end):
         (end, 0.0,  0.0,  0.0),
     ):
         clear_pose(arm)
-        pose_euler(arm, "Hips", loc=(0.0, 0.0, 0.008 * s))
-        pose_euler(arm, "Spine_02", rx=2.2 * s)
-        pose_euler(arm, "Spine_03", rx=-1.8 * s)
-        pose_euler(arm, "Neck", rx=-2.5 * s, rz=h_yaw * 0.45)
-        pose_euler(arm, "Head", rx=2.0 * s, rz=h_yaw * 0.55)
-        pose_euler(arm, "Jaw", rx=3.0 * s)
+        pose_euler(arm, "Hips", world_loc=(0.0, 0.0, 0.012 * s))
+        pose_euler(arm, "Spine_02", rx=2.5 * s)
+        pose_euler(arm, "Spine_03", rx=-2.0 * s)
+        pose_euler(arm, "Neck", rx=-3.0 * s, rz=h_yaw * 0.45)
+        pose_euler(arm, "Head", rx=2.5 * s, rz=h_yaw * 0.55)
+        pose_euler(arm, "Jaw", rx=4.0 * s)
         pose_euler(arm, "Tail_01", rx=-4.0, rz=tail)
         pose_euler(arm, "Tail_02", rz=tail * 0.7)
         key_all_bones(arm, f)
 
 
 def anim_walk(arm, end):
-    # Smooth 4-beat prowling walk
+    # Smooth 4-beat prowling walk (clear 32deg leg swing & grounded bob)
     steps = 8
     for i in range(steps + 1):
         u = i / float(steps)
@@ -432,35 +445,35 @@ def anim_walk(arm, end):
         c1 = math.cos(ang)
 
         clear_pose(arm)
-        pose_euler(arm, "Hips", rx=2.5 * math.sin(ang * 2.0), rz=3.0 * c1, loc=(0.0, 0.0, 0.018 * abs(s1)))
+        pose_euler(arm, "Hips", rx=3.0 * math.sin(ang * 2.0), rz=3.5 * c1, world_loc=(0.0, 0.0, -0.022 * abs(s1)))
         pose_euler(arm, "Spine_01", rz=-2.5 * c1)
-        pose_euler(arm, "Spine_03", rx=2.0 * s1, rz=2.5 * c1)
-        pose_euler(arm, "Neck", rx=3.5 + 2.5 * c1)
-        pose_euler(arm, "Head", rx=-4.0 - 2.0 * c1)
-        pose_euler(arm, "Tail_01", rx=-6.0, rz=-7.0 * s1)
+        pose_euler(arm, "Spine_03", rx=2.5 * s1, rz=2.5 * c1)
+        pose_euler(arm, "Neck", rx=4.0 + 3.0 * c1)
+        pose_euler(arm, "Head", rx=-4.5 - 2.0 * c1)
+        pose_euler(arm, "Tail_01", rx=-6.0, rz=-8.0 * s1)
 
         # Diagonal pairs (FL + BR vs FR + BL)
         for side, phase in (("FL", ang), ("FR", ang + math.pi)):
             sw = math.sin(phase)
             lift = max(0.0, math.cos(phase))
-            pose_euler(arm, f"{side}_Shoulder", rx=14.0 * sw)
-            pose_euler(arm, f"{side}_Upper", rx=20.0 * sw - 16.0 * lift)
-            pose_euler(arm, f"{side}_Lower", rx=-12.0 * sw + 28.0 * lift)
-            pose_euler(arm, f"{side}_Paw", rx=-10.0 * lift)
+            pose_euler(arm, f"{side}_Shoulder", rx=16.0 * sw)
+            pose_euler(arm, f"{side}_Upper", rx=32.0 * sw - 16.0 * lift)
+            pose_euler(arm, f"{side}_Lower", rx=-16.0 * sw + 34.0 * lift)
+            pose_euler(arm, f"{side}_Paw", rx=-12.0 * lift)
 
         for side, phase in (("BL", ang + math.pi * 0.85), ("BR", ang - math.pi * 0.15)):
             sw = math.sin(phase)
             lift = max(0.0, math.cos(phase))
-            pose_euler(arm, f"{side}_Upper", rx=22.0 * sw - 12.0 * lift)
-            pose_euler(arm, f"{side}_Lower", rx=-18.0 * sw + 26.0 * lift)
-            pose_euler(arm, f"{side}_Ankle", rx=10.0 * lift)
+            pose_euler(arm, f"{side}_Upper", rx=30.0 * sw - 12.0 * lift)
+            pose_euler(arm, f"{side}_Lower", rx=-20.0 * sw + 30.0 * lift)
+            pose_euler(arm, f"{side}_Ankle", rx=12.0 * lift)
             pose_euler(arm, f"{side}_Paw", rx=-10.0 * lift)
 
         key_all_bones(arm, f)
 
 
 def anim_run(arm, end):
-    # Fast predatory gallop/bound
+    # Fast predatory gallop/bound (48deg stride swing + spine flexion)
     steps = 8
     for i in range(steps + 1):
         u = i / float(steps)
@@ -470,28 +483,28 @@ def anim_run(arm, end):
         sb = math.sin(ang + 1.1)
 
         clear_pose(arm)
-        pose_euler(arm, "Hips", rx=11.0 * sb, loc=(0.0, 0.0, 0.065 * max(-0.4, math.cos(ang))))
-        pose_euler(arm, "Spine_01", rx=-10.0 * sf)
-        pose_euler(arm, "Spine_02", rx=-11.0 * sf)
-        pose_euler(arm, "Spine_03", rx=8.0 * sf)
-        pose_euler(arm, "Neck", rx=10.0 - 6.0 * sf)
-        pose_euler(arm, "Head", rx=-12.0 + 5.0 * sf)
-        pose_euler(arm, "Jaw", rx=12.0)
+        pose_euler(arm, "Hips", rx=13.0 * sb, world_loc=(0.0, 0.0, 0.055 * max(-0.5, math.cos(ang))))
+        pose_euler(arm, "Spine_01", rx=-12.0 * sf)
+        pose_euler(arm, "Spine_02", rx=-13.0 * sf)
+        pose_euler(arm, "Spine_03", rx=9.0 * sf)
+        pose_euler(arm, "Neck", rx=11.0 - 7.0 * sf)
+        pose_euler(arm, "Head", rx=-13.0 + 6.0 * sf)
+        pose_euler(arm, "Jaw", rx=14.0)
         pose_euler(arm, "Tail_01", rx=-12.0 + 10.0 * sb)
         pose_euler(arm, "Tail_02", rx=-8.0)
 
         for side, phase in (("FL", ang), ("FR", ang + 0.45)):
             s = math.sin(phase)
-            pose_euler(arm, f"{side}_Shoulder", rx=26.0 * s)
-            pose_euler(arm, f"{side}_Upper", rx=36.0 * s - 12.0 * max(0.0, s))
-            pose_euler(arm, f"{side}_Lower", rx=-28.0 * max(0.0, -s) + 24.0 * max(0.0, s))
-            pose_euler(arm, f"{side}_Paw", rx=-18.0 * s)
+            pose_euler(arm, f"{side}_Shoulder", rx=28.0 * s)
+            pose_euler(arm, f"{side}_Upper", rx=48.0 * s - 12.0 * max(0.0, s))
+            pose_euler(arm, f"{side}_Lower", rx=-34.0 * max(0.0, -s) + 28.0 * max(0.0, s))
+            pose_euler(arm, f"{side}_Paw", rx=-20.0 * s)
 
         for side, phase in (("BL", ang + math.pi), ("BR", ang + math.pi + 0.42)):
             s = math.sin(phase)
-            pose_euler(arm, f"{side}_Upper", rx=38.0 * s)
-            pose_euler(arm, f"{side}_Lower", rx=-32.0 * max(0.0, -s) + 26.0 * max(0.0, s))
-            pose_euler(arm, f"{side}_Ankle", rx=18.0 * s)
+            pose_euler(arm, f"{side}_Upper", rx=46.0 * s)
+            pose_euler(arm, f"{side}_Lower", rx=-36.0 * max(0.0, -s) + 28.0 * max(0.0, s))
+            pose_euler(arm, f"{side}_Ankle", rx=20.0 * s)
 
         key_all_bones(arm, f)
 
@@ -499,17 +512,16 @@ def anim_run(arm, end):
 def anim_jump_bite(arm, end):
     # Crouch coil -> leap forward stretch -> wide jaw chomp -> settle
     frames = (
-        # f, hipsZ, hipsRx, spRx, neckRx, headRx, jawRx, fUp, bUp
         (1,    0.00,   0.0,  0.0,   0.0,   0.0,  4.0,   0.0,   0.0),
-        (8,   -0.15,  14.0,  9.0,  16.0, -14.0, 14.0, -32.0,  34.0),  # deep crouch
-        (16,   0.18, -14.0,-14.0,  12.0,  -8.0, 44.0,  48.0, -45.0),  # airborne leap jaws wide!
-        (22,   0.06,  -4.0, -4.0,   8.0,   6.0,  4.0,  34.0, -24.0),  # snap bite!
-        (29,  -0.06,   6.0,  4.0,   4.0,  -4.0,  8.0, -12.0,  12.0),  # land absorb
+        (8,   -0.16,  14.0,  9.0,  16.0, -14.0, 14.0, -34.0,  36.0),
+        (16,   0.18, -14.0,-14.0,  12.0,  -8.0, 44.0,  50.0, -48.0),
+        (22,   0.04,  -4.0, -4.0,   8.0,   6.0,  4.0,  36.0, -26.0),
+        (29,  -0.06,   6.0,  4.0,   4.0,  -4.0,  8.0, -12.0,  12.0),
         (end,  0.00,   0.0,  0.0,   0.0,   0.0,  2.0,   0.0,   0.0),
     )
     for f, hz, hrx, srx, nrx, hdrx, jrx, fup, bup in frames:
         clear_pose(arm)
-        pose_euler(arm, "Hips", rx=hrx, loc=(0.0, 0.0, hz))
+        pose_euler(arm, "Hips", rx=hrx, world_loc=(0.0, 0.0, hz))
         pose_euler(arm, "Spine_01", rx=srx)
         pose_euler(arm, "Spine_02", rx=srx)
         pose_euler(arm, "Spine_03", rx=srx * 0.5)
@@ -530,14 +542,14 @@ def anim_attack_bite(arm, end):
     # Fast lunge & snap bite
     frames = (
         (1,   0.00,  0.0,  0.0,  0.0,  4.0,   0.0),
-        (6,  -0.06,  6.0, -8.0, -6.0, 38.0, -18.0),  # wind up & open jaws
-        (12,  0.02, -8.0, 18.0, 10.0, 42.0,  28.0),  # lunge forward
-        (16,  0.00, -4.0, 12.0,  4.0,  2.0,  18.0),  # snap shut!
+        (6,  -0.06,  6.0, -8.0, -6.0, 38.0, -18.0),
+        (12,  0.02, -8.0, 18.0, 10.0, 42.0,  28.0),
+        (16,  0.00, -4.0, 12.0,  4.0,  2.0,  18.0),
         (end, 0.00,  0.0,  0.0,  0.0,  2.0,   0.0),
     )
     for f, hz, srx, nrx, hdrx, jrx, fup in frames:
         clear_pose(arm)
-        pose_euler(arm, "Hips", loc=(0.0, 0.0, hz))
+        pose_euler(arm, "Hips", world_loc=(0.0, 0.0, hz))
         pose_euler(arm, "Spine_02", rx=srx)
         pose_euler(arm, "Spine_03", rx=srx)
         pose_euler(arm, "Neck", rx=nrx)
@@ -557,7 +569,7 @@ def anim_hit_react(arm, end):
     )
     for f, hz, srx, hdrx, jrx in frames:
         clear_pose(arm)
-        pose_euler(arm, "Hips", rz=srx * 0.5, loc=(0.0, 0.0, hz))
+        pose_euler(arm, "Hips", rz=srx * 0.5, world_loc=(0.0, 0.0, hz))
         pose_euler(arm, "Spine_02", rx=srx, rz=-srx * 0.6)
         pose_euler(arm, "Neck", rx=srx * 0.7)
         pose_euler(arm, "Head", rx=hdrx, rz=srx * 0.8)
@@ -566,24 +578,24 @@ def anim_hit_react(arm, end):
 
 
 def anim_death(arm, end):
-    # Stagger then collapse onto side resting cleanly on ground (not deeply sunk)
+    # Stagger then drop straight down in WORLD Z onto side resting flush on ground (Z = 0)
     frames = (
-        # f, hz, hipsRy, spRx, neckRx, legRoll
+        # f, worldDz, hipsRy, spRx, neckRx, legRoll
         (1,    0.00,   0.0,  0.0,   0.0,   0.0),
-        (9,   -0.08,  16.0, 10.0, -14.0,  10.0),
-        (20,  -0.28,  68.0, 14.0,  10.0,  34.0),
-        (29,  -0.42,  86.0, 18.0,  18.0,  52.0),
-        (end, -0.44,  88.0, 18.0,  20.0,  54.0),
+        (9,   -0.12,  18.0,  8.0, -12.0,  12.0),
+        (20,  -0.36,  70.0, 14.0,  10.0,  36.0),
+        (29,  -0.52,  88.0, 18.0,  18.0,  52.0),
+        (end, -0.54,  90.0, 18.0,  20.0,  54.0),
     )
     for f, hz, hry, srx, nrx, lroll in frames:
         clear_pose(arm)
-        pose_euler(arm, "Hips", ry=hry, loc=(0.0, 0.0, hz))
-        pose_euler(arm, "Spine_01", rx=srx * 0.5)
-        pose_euler(arm, "Spine_02", rx=srx * 0.5)
+        pose_euler(arm, "Hips", ry=hry, world_loc=(0.0, 0.0, hz))
+        pose_euler(arm, "Spine_01", rx=srx * 0.4)
+        pose_euler(arm, "Spine_02", rx=srx * 0.4)
         pose_euler(arm, "Neck", rx=nrx)
-        pose_euler(arm, "Head", rx=nrx * 0.6, ry=12.0 * (lroll / 54.0))
+        pose_euler(arm, "Head", rx=nrx * 0.5, ry=14.0 * (lroll / 54.0))
         pose_euler(arm, "Jaw", rx=16.0 * (lroll / 54.0))
-        pose_euler(arm, "Tail_01", rx=18.0 * (lroll / 54.0))
+        pose_euler(arm, "Tail_01", rx=14.0 * (lroll / 54.0))
         for side in ("FL", "FR"):
             pose_euler(arm, f"{side}_Upper", rx=lroll * 0.55, ry=lroll * 0.35)
             pose_euler(arm, f"{side}_Lower", rx=-lroll * 0.5)

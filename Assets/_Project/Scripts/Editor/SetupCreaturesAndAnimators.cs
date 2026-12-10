@@ -84,38 +84,38 @@ namespace LastSignal.Editor
             RuntimeAnimatorController bearAc = BuildMixamoController(BearControllerPath, isHumanoid: true, bearSpecs: new[]
             {
                 new ClipBinding { Key = "Idle",    FilePath = SharedAnimRoot + "/Creature Pack/mutant breathing idle.fbx", Loop = true,  Speed = 0.85f, ExitTime = 0.90f },
-                new ClipBinding { Key = "Walk",    FilePath = SharedAnimRoot + "/Creature Pack/mutant walking.fbx",        Loop = true,  Speed = 0.80f, ExitTime = 0.90f },
-                new ClipBinding { Key = "Run",     FilePath = SharedAnimRoot + "/Creature Pack/mutant run.fbx",            Loop = true,  Speed = 0.88f, ExitTime = 0.90f },
-                new ClipBinding { Key = "Roar",    FilePath = SharedAnimRoot + "/Creature Pack/mutant roaring.fbx",        Loop = false, Speed = 0.85f, ExitTime = 0.85f },
-                new ClipBinding { Key = "Attack1", FilePath = SharedAnimRoot + "/Creature Pack/mutant swiping.fbx",        Loop = false, Speed = 0.92f, ExitTime = 0.84f },
-                new ClipBinding { Key = "Attack2", FilePath = SharedAnimRoot + "/Y Bot@Zombie Neck Bite.fbx",              Loop = false, Speed = 1.05f, ExitTime = 0.84f },
-                new ClipBinding { Key = "Hit",     FilePath = SharedAnimRoot + "/Creature Pack/mutant flexing muscles.fbx",Loop = false, Speed = 1.50f, ExitTime = 0.32f },
-                new ClipBinding { Key = "Death",   FilePath = SharedAnimRoot + "/Creature Pack/mutant dying.fbx",          Loop = false, Speed = 0.85f, ExitTime = 0.95f },
+                new ClipBinding { Key = "Walk",    FilePath = SharedAnimRoot + "/Creature Pack/mutant walking.fbx",        Loop = true,  Speed = 0.90f, ExitTime = 0.90f },
+                new ClipBinding { Key = "Run",     FilePath = SharedAnimRoot + "/Creature Pack/mutant run.fbx",            Loop = true,  Speed = 0.95f, ExitTime = 0.90f },
+                new ClipBinding { Key = "Roar",    FilePath = SharedAnimRoot + "/Creature Pack/mutant roaring.fbx",        Loop = false, Speed = 1.65f, ExitTime = 0.36f },
+                new ClipBinding { Key = "Attack1", FilePath = SharedAnimRoot + "/Creature Pack/mutant swiping.fbx",        Loop = false, Speed = 1.55f, ExitTime = 0.56f },
+                new ClipBinding { Key = "Attack2", FilePath = SharedAnimRoot + "/Y Bot@Zombie Neck Bite.fbx",              Loop = false, Speed = 1.45f, ExitTime = 0.56f },
+                new ClipBinding { Key = "Hit",     FilePath = SharedAnimRoot + "/Creature Pack/mutant flexing muscles.fbx",Loop = false, Speed = 2.00f, ExitTime = 0.18f },
+                new ClipBinding { Key = "Death",   FilePath = SharedAnimRoot + "/Creature Pack/mutant dying.fbx",          Loop = false, Speed = 0.95f, ExitTime = 0.95f },
             });
 
             RuntimeAnimatorController wereAc = BuildMixamoController(WerewolfControllerPath, isHumanoid: true, bearSpecs: new[]
             {
                 new ClipBinding { Key = "Idle",    FilePath = SharedAnimRoot + "/Creature Pack/mutant idle.fbx",           Loop = true,  Speed = 1.15f, ExitTime = 0.90f },
-                new ClipBinding { Key = "Walk",    FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie walk.fbx",       Loop = true,  Speed = 1.25f, ExitTime = 0.90f },
-                new ClipBinding { Key = "Run",     FilePath = SharedAnimRoot + "/Creature Pack/mutant run.fbx",            Loop = true,  Speed = 1.28f, ExitTime = 0.90f },
-                new ClipBinding { Key = "Roar",    FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie scream.fbx",     Loop = false, Speed = 1.15f, ExitTime = 0.84f },
-                new ClipBinding { Key = "Attack1", FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie attack.fbx",     Loop = false, Speed = 1.30f, ExitTime = 0.82f },
-                new ClipBinding { Key = "Attack2", FilePath = SharedAnimRoot + "/Creature Pack/mutant jump attack.fbx",    Loop = false, Speed = 1.20f, ExitTime = 0.84f },
-                new ClipBinding { Key = "Hit",     FilePath = SharedAnimRoot + "/Creature Pack/mutant roaring.fbx",        Loop = false, Speed = 1.60f, ExitTime = 0.28f },
+                new ClipBinding { Key = "Walk",    FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie walk.fbx",       Loop = true,  Speed = 1.35f, ExitTime = 0.90f },
+                new ClipBinding { Key = "Run",     FilePath = SharedAnimRoot + "/Creature Pack/mutant run.fbx",            Loop = true,  Speed = 1.30f, ExitTime = 0.90f },
+                new ClipBinding { Key = "Roar",    FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie scream.fbx",     Loop = false, Speed = 1.65f, ExitTime = 0.36f },
+                new ClipBinding { Key = "Attack1", FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie attack.fbx",     Loop = false, Speed = 1.60f, ExitTime = 0.54f },
+                new ClipBinding { Key = "Attack2", FilePath = SharedAnimRoot + "/Creature Pack/mutant jump attack.fbx",    Loop = false, Speed = 1.50f, ExitTime = 0.56f },
+                new ClipBinding { Key = "Hit",     FilePath = SharedAnimRoot + "/Creature Pack/mutant roaring.fbx",        Loop = false, Speed = 2.00f, ExitTime = 0.18f },
                 new ClipBinding { Key = "Death",   FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie death.fbx",      Loop = false, Speed = 1.05f, ExitTime = 0.95f },
             });
 
             RuntimeAnimatorController zeroAc = BuildMixamoController(SubjectZeroControllerPath, isHumanoid: true, bearSpecs: new[]
             {
-                new ClipBinding { Key = "Idle",    FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie idle.fbx",       Loop = true,  Speed = 0.72f, ExitTime = 0.90f },
-                new ClipBinding { Key = "Walk",    FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie walk.fbx",       Loop = true,  Speed = 0.78f, ExitTime = 0.90f },
-                new ClipBinding { Key = "Run",     FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie run.fbx",        Loop = true,  Speed = 0.72f, ExitTime = 0.90f },
-                new ClipBinding { Key = "Roar",    FilePath = SharedAnimRoot + "/Creature Pack/mutant roaring.fbx",        Loop = false, Speed = 0.72f, ExitTime = 0.84f },
-                new ClipBinding { Key = "Attack1", FilePath = SharedAnimRoot + "/Creature Pack/mutant punch.fbx",          Loop = false, Speed = 0.80f, ExitTime = 0.84f },
-                new ClipBinding { Key = "Attack2", FilePath = SharedAnimRoot + "/Y Bot@Throw In.fbx",                      Loop = false, Speed = 0.90f, ExitTime = 0.84f },
-                new ClipBinding { Key = "Attack3", FilePath = SharedAnimRoot + "/Creature Pack/mutant swiping.fbx",        Loop = false, Speed = 0.78f, ExitTime = 0.84f },
-                new ClipBinding { Key = "Hit",     FilePath = SharedAnimRoot + "/Creature Pack/mutant flexing muscles.fbx",Loop = false, Speed = 1.40f, ExitTime = 0.25f },
-                new ClipBinding { Key = "Death",   FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie dying.fbx",      Loop = false, Speed = 0.75f, ExitTime = 0.95f },
+                new ClipBinding { Key = "Idle",    FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie idle.fbx",       Loop = true,  Speed = 0.78f, ExitTime = 0.90f },
+                new ClipBinding { Key = "Walk",    FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie walk.fbx",       Loop = true,  Speed = 0.95f, ExitTime = 0.90f },
+                new ClipBinding { Key = "Run",     FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie run.fbx",        Loop = true,  Speed = 0.85f, ExitTime = 0.90f },
+                new ClipBinding { Key = "Roar",    FilePath = SharedAnimRoot + "/Creature Pack/mutant roaring.fbx",        Loop = false, Speed = 1.60f, ExitTime = 0.36f },
+                new ClipBinding { Key = "Attack1", FilePath = SharedAnimRoot + "/Creature Pack/mutant punch.fbx",          Loop = false, Speed = 1.25f, ExitTime = 0.65f },
+                new ClipBinding { Key = "Attack2", FilePath = SharedAnimRoot + "/Y Bot@Throw In.fbx",                      Loop = false, Speed = 1.40f, ExitTime = 0.58f },
+                new ClipBinding { Key = "Attack3", FilePath = SharedAnimRoot + "/Creature Pack/mutant swiping.fbx",        Loop = false, Speed = 1.40f, ExitTime = 0.58f },
+                new ClipBinding { Key = "Hit",     FilePath = SharedAnimRoot + "/Creature Pack/mutant flexing muscles.fbx",Loop = false, Speed = 2.00f, ExitTime = 0.18f },
+                new ClipBinding { Key = "Death",   FilePath = SharedAnimRoot + "/Scary Zombie Pack/zombie dying.fbx",      Loop = false, Speed = 0.85f, ExitTime = 0.95f },
             });
 
             // 5. Build Debris Projectile Prefab for Subject Zero
@@ -424,14 +424,14 @@ namespace LastSignal.Editor
             bt.useAutomaticThresholds = false;
 
             if (clips.TryGetValue("Idle", out MotionSet mIdle)) bt.AddChild(mIdle.Clip, 0.0f);
-            if (clips.TryGetValue("Walk", out MotionSet mWalk)) bt.AddChild(mWalk.Clip, 0.45f);
+            if (clips.TryGetValue("Walk", out MotionSet mWalk)) bt.AddChild(mWalk.Clip, 0.40f);
             if (clips.TryGetValue("Run",  out MotionSet mRun))  bt.AddChild(mRun.Clip,  1.0f);
 
             ChildMotion[] children = bt.children;
             for (int i = 0; i < children.Length; i++)
             {
                 if (Mathf.Approximately(children[i].threshold, 0.0f) && mIdle != null) children[i].timeScale = mIdle.Speed;
-                else if (Mathf.Approximately(children[i].threshold, 0.45f) && mWalk != null) children[i].timeScale = mWalk.Speed;
+                else if (Mathf.Approximately(children[i].threshold, 0.40f) && mWalk != null) children[i].timeScale = mWalk.Speed;
                 else if (Mathf.Approximately(children[i].threshold, 1.0f) && mRun != null) children[i].timeScale = mRun.Speed;
             }
             bt.children = children;
@@ -499,6 +499,15 @@ namespace LastSignal.Editor
             tOut.hasExitTime = true;
             tOut.exitTime = ms.ExitTime;
             tOut.duration = 0.14f;
+
+            // Allow Roar or Hit-like intro states to break immediately into Locomotion once moving
+            if (triggerName == "Roar")
+            {
+                var tMoveInterrupt = st.AddTransition(loco);
+                tMoveInterrupt.AddCondition(AnimatorConditionMode.Greater, 0.25f, "Speed");
+                tMoveInterrupt.hasExitTime = false;
+                tMoveInterrupt.duration = 0.14f;
+            }
         }
 
         // ======================================================================

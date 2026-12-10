@@ -41,7 +41,7 @@ namespace LastSignal.UI
         [SerializeField] private Text quickFoodText;
         [SerializeField] private Text quickKeysHintText;
 
-        [Header("Top Compass, Objective Tracker & Discovery")]
+        [Header("Top Compass, Objective Tracker, Discovery & Field Hints")]
         [SerializeField] private Text compassHeadingText;
         [SerializeField] private GameObject objectivePanel;
         [SerializeField] private Text objectiveHeaderText;
@@ -49,6 +49,8 @@ namespace LastSignal.UI
         [SerializeField] private CanvasGroup discoveryBannerGroup;
         [SerializeField] private Text discoveryTitleText;
         [SerializeField] private Text discoverySubtitleText;
+        [SerializeField] private CanvasGroup fieldHintGroup;
+        [SerializeField] private Text fieldHintText;
 
         [Header("Center Prompt, Toast & Subtitle")]
         [SerializeField] private GameObject interactPromptGroup;
@@ -94,10 +96,21 @@ namespace LastSignal.UI
             public float Duration;
         }
 
+        private struct HintEntry
+        {
+            public string Text;
+            public float Duration;
+        }
+
         private readonly Queue<BannerEntry> _bannerQueue = new Queue<BannerEntry>();
+        private readonly Queue<HintEntry> _hintQueue = new Queue<HintEntry>();
         private float _bannerTimer;
         private float _bannerDuration = 3.5f;
         private bool _bannerActive;
+        private float _hintTimer;
+        private float _hintDuration = 6.5f;
+        private float _hintDelayTimer;
+        private bool _hintActive;
         private float _toastTimer;
         private float _toastDuration = 3.5f;
         private float _subtitleTimer;
@@ -195,7 +208,12 @@ namespace LastSignal.UI
             SetPauseMenuVisible(false);
             if (deathOverlay != null) deathOverlay.SetActive(false);
             if (endScreenOverlay != null) endScreenOverlay.SetActive(false);
-            if (bossBarGroup != null) bossBarGroup.alpha = 0f;
+            if (bossBarGroup != null)
+            {
+                bossBarGroup.alpha = 0f;
+                bossBarGroup.gameObject.SetActive(false);
+            }
+            if (fieldHintGroup != null) fieldHintGroup.alpha = 0f;
             if (damageVignetteGroup != null) damageVignetteGroup.alpha = 0f;
             RefreshVitals();
             RefreshTorchBadge(playerController != null && playerController.IsTorchOn);
@@ -231,6 +249,7 @@ namespace LastSignal.UI
             UpdateCompass();
             UpdateInteractionPrompt();
             UpdateDiscoveryBanner();
+            UpdateFieldHintBanner();
             UpdateToast();
             UpdateSubtitle();
             UpdateHitmarker();
@@ -248,6 +267,7 @@ namespace LastSignal.UI
         {
             if (bossBarGroup == null) return;
             _activeBossOwner = owner;
+            if (!bossBarGroup.gameObject.activeSelf) bossBarGroup.gameObject.SetActive(true);
             bossBarGroup.alpha = 1f;
             if (bossNameText != null) bossNameText.text = (bossName ?? "APEX THREAT").ToUpperInvariant();
             float frac = Mathf.Clamp01(currentHp / Mathf.Max(1f, maxHp));
@@ -262,6 +282,17 @@ namespace LastSignal.UI
             {
                 _activeBossOwner = null;
                 bossBarGroup.alpha = 0f;
+                if (bossBarGroup.gameObject.activeSelf) bossBarGroup.gameObject.SetActive(false);
+            }
+        }
+
+        public void ShowFieldHint(string hint, float duration = 6.5f)
+        {
+            if (string.IsNullOrEmpty(hint) || fieldHintGroup == null || fieldHintText == null) return;
+            _hintQueue.Enqueue(new HintEntry { Text = hint, Duration = Mathf.Max(2.0f, duration) });
+            if (!_hintActive && _bannerActive)
+            {
+                _hintDelayTimer = Mathf.Max(_hintDelayTimer, 0.65f);
             }
         }
 
@@ -519,7 +550,11 @@ namespace LastSignal.UI
             if (IsInventoryOpen) inventoryUI.Close();
             if (IsMapOpen) islandMapUI.Close();
             SetPauseMenuVisible(false);
-            if (bossBarGroup != null) bossBarGroup.alpha = 0f;
+            if (bossBarGroup != null)
+            {
+                bossBarGroup.alpha = 0f;
+                bossBarGroup.gameObject.SetActive(false);
+            }
             _activeBossOwner = null;
 
             if (deathOverlay != null)
@@ -596,6 +631,45 @@ namespace LastSignal.UI
             float fadeIn = Mathf.Clamp01(elapsed / 0.35f);
             float fadeOut = Mathf.Clamp01(_bannerTimer / 0.65f);
             discoveryBannerGroup.alpha = Mathf.Min(fadeIn, fadeOut);
+        }
+
+        private void UpdateFieldHintBanner()
+        {
+            if (fieldHintGroup == null) return;
+
+            if (!_hintActive && _hintQueue.Count > 0)
+            {
+                if (_hintDelayTimer > 0f)
+                {
+                    _hintDelayTimer -= Time.unscaledDeltaTime;
+                    fieldHintGroup.alpha = 0f;
+                    return;
+                }
+                HintEntry next = _hintQueue.Dequeue();
+                if (fieldHintText != null) fieldHintText.text = next.Text;
+                _hintDuration = next.Duration;
+                _hintTimer = next.Duration;
+                _hintActive = true;
+            }
+
+            if (!_hintActive)
+            {
+                fieldHintGroup.alpha = 0f;
+                return;
+            }
+
+            _hintTimer -= Time.unscaledDeltaTime;
+            if (_hintTimer <= 0f)
+            {
+                _hintActive = false;
+                fieldHintGroup.alpha = 0f;
+                return;
+            }
+
+            float elapsed = _hintDuration - _hintTimer;
+            float fadeIn = Mathf.Clamp01(elapsed / 0.35f);
+            float fadeOut = Mathf.Clamp01(_hintTimer / 0.65f);
+            fieldHintGroup.alpha = Mathf.Min(fadeIn, fadeOut);
         }
 
         private void UpdateToast()

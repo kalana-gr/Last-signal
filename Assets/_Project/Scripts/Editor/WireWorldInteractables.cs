@@ -23,6 +23,8 @@ namespace LastSignal.Editor
         [Header("Player Rig")]
         public const string FlashlightFbxPath = "Assets/_Project/Models/Props/Tool_Flashlight.fbx";
         public const string KnifeFbxPath = "Assets/_Project/Models/Props/Weapon_SurvivalKnife.fbx";
+        public const string PistolFbxPath = "Assets/_Project/Models/Props/Weapon_Pistol9mm.fbx";
+        public const string RifleFbxPath = "Assets/_Project/Models/Props/Weapon_HuntingRifle.fbx";
 
         private const string PlayerPrefabsDir = "Assets/_Project/Prefabs/Player";
         private const string PlayerPrefabPath = PlayerPrefabsDir + "/PF_Player_Chris.prefab";
@@ -170,26 +172,18 @@ namespace LastSignal.Editor
 
             flashlightGo.SetActive(false);
 
-            // Mount Weapon_SurvivalKnife in RightHand
+            // Mount Weapon_SurvivalKnife, Weapon_Pistol9mm, and Weapon_HuntingRifle in RightHand
             Transform rightHand = FindChildRecursive(model.transform, "mixamorig:RightHand")?.transform ?? model.transform;
-            GameObject knifeMount = new GameObject("RightHand_KnifeMount");
-            knifeMount.transform.SetParent(rightHand, false);
-            knifeMount.transform.localPosition = new Vector3(-0.01f, 0.045f, 0.01f);
-            knifeMount.transform.localRotation = Quaternion.Euler(0f, 90f, 90f);
-            knifeMount.transform.localScale = Vector3.one / Mathf.Max(0.01f, normalizedScale);
-
-            GameObject knifeFbx = AssetDatabase.LoadAssetAtPath<GameObject>(KnifeFbxPath);
-            GameObject knifeGo = knifeFbx != null
-                ? (GameObject)PrefabUtility.InstantiatePrefab(knifeFbx, knifeMount.transform)
-                : GameObject.CreatePrimitive(PrimitiveType.Cube);
-            knifeGo.name = "Weapon_SurvivalKnife";
-            knifeGo.transform.localPosition = Vector3.zero;
-            knifeGo.transform.localRotation = Quaternion.identity;
-            foreach (Collider col in knifeGo.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
-            knifeGo.SetActive(false);
+            GameObject knifeGo = MountRightHandWeapon(rightHand, "RightHand_KnifeMount", "Weapon_SurvivalKnife", KnifeFbxPath,
+                new Vector3(-0.01f, 0.045f, 0.01f), Quaternion.Euler(0f, 90f, 90f), normalizedScale, out _);
+            GameObject pistolGo = MountRightHandWeapon(rightHand, "RightHand_PistolMount", "Weapon_Pistol9mm", PistolFbxPath,
+                new Vector3(-0.014f, 0.055f, 0.015f), Quaternion.Euler(0f, 90f, 90f), normalizedScale, out Transform pistolMuzzle);
+            GameObject rifleGo = MountRightHandWeapon(rightHand, "RightHand_RifleMount", "Weapon_HuntingRifle", RifleFbxPath,
+                new Vector3(-0.018f, 0.060f, 0.012f), Quaternion.Euler(0f, 90f, 90f), normalizedScale, out Transform rifleMuzzle);
 
             ChrisHandIKAndProps handProps = model.AddComponent<ChrisHandIKAndProps>();
             handProps.WireReferences(ctrl, inv, null, flashlightGo, lensRenderer, torch, knifeGo);
+            handProps.WireFirearms(pistolGo, pistolMuzzle, rifleGo, rifleMuzzle);
 
             ctrl.WireReferences(anim, null, interactor, torch);
 
@@ -198,6 +192,35 @@ namespace LastSignal.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.ImportAsset(PlayerPrefabPath, ImportAssetOptions.ForceUpdate);
             return AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefabPath);
+        }
+
+        private static GameObject MountRightHandWeapon(
+            Transform rightHand,
+            string mountName,
+            string weaponName,
+            string fbxPath,
+            Vector3 localPos,
+            Quaternion localRot,
+            float normalizedScale,
+            out Transform muzzle)
+        {
+            GameObject mount = new GameObject(mountName);
+            mount.transform.SetParent(rightHand, false);
+            mount.transform.localPosition = localPos;
+            mount.transform.localRotation = localRot;
+            mount.transform.localScale = Vector3.one / Mathf.Max(0.01f, normalizedScale);
+
+            GameObject fbx = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            GameObject weaponGo = fbx != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(fbx, mount.transform)
+                : GameObject.CreatePrimitive(PrimitiveType.Cube);
+            weaponGo.name = weaponName;
+            weaponGo.transform.localPosition = Vector3.zero;
+            weaponGo.transform.localRotation = Quaternion.identity;
+            foreach (Collider col in weaponGo.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+            muzzle = FindChildRecursive(weaponGo.transform, "MuzzlePoint")?.transform;
+            weaponGo.SetActive(false);
+            return weaponGo;
         }
 
         private static void SpawnPlayerAndCamera(
@@ -228,6 +251,10 @@ namespace LastSignal.Editor
             GameObject flashGo = FindChildRecursive(player.transform, "Tool_Flashlight");
             Renderer lensRend = FindChildRecursive(player.transform, "Flashlight_Lens")?.GetComponent<Renderer>();
             GameObject knifeGo = FindChildRecursive(player.transform, "Weapon_SurvivalKnife");
+            GameObject pistolGo = FindChildRecursive(player.transform, "Weapon_Pistol9mm");
+            GameObject rifleGo = FindChildRecursive(player.transform, "Weapon_HuntingRifle");
+            Transform pMuzzle = pistolGo != null ? FindChildRecursive(pistolGo.transform, "MuzzlePoint")?.transform : null;
+            Transform rMuzzle = rifleGo != null ? FindChildRecursive(rifleGo.transform, "MuzzlePoint")?.transform : null;
 
             Camera mainCam = Camera.main;
             if (mainCam == null) mainCam = Object.FindAnyObjectByType<Camera>();
@@ -249,6 +276,7 @@ namespace LastSignal.Editor
             if (handProps != null)
             {
                 handProps.WireReferences(ctrl, inv, camRig, flashGo, lensRend, torch, knifeGo);
+                handProps.WireFirearms(pistolGo, pMuzzle, rifleGo, rMuzzle);
             }
             ctrl.WireReferences(anim, camRig, interactor, torch);
             EditorUtility.SetDirty(player);
@@ -559,8 +587,8 @@ namespace LastSignal.Editor
             discSub.rectTransform.anchorMax = new Vector2(1f, 0.44f);
             discSub.rectTransform.offsetMin = Vector2.zero; discSub.rectTransform.offsetMax = Vector2.zero;
 
-            // C. Radiation Warning Alert (Center-Top)
-            GameObject radPanel = CreatePanel("Radiation_Warning", canvasGo.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -150f), new Vector2(460f, 40f), new Color(0.45f, 0.24f, 0.04f, 0.90f), whiteSprite);
+            // C. Radiation Warning Alert (Center-Top below FieldHint_Panel)
+            GameObject radPanel = CreatePanel("Radiation_Warning", canvasGo.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -214f), new Vector2(460f, 40f), new Color(0.45f, 0.24f, 0.04f, 0.90f), whiteSprite);
             radPanel.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 1f);
             CanvasGroup radCg = radPanel.AddComponent<CanvasGroup>();
             radCg.alpha = 0f;

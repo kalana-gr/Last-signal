@@ -1760,6 +1760,14 @@ namespace LastSignal.Editor
             return false;
         }
 
+        private static readonly HashSet<string> OptionalLaterPhaseHudFields = new HashSet<string>
+        {
+            "bossBarGroup", "bossNameText", "bossHealthFill", "bossHealthValueText",
+            "damageVignetteGroup", "deathOverlay", "deathSubtitleText",
+            "checkpointRespawnButton", "landingRespawnButton",
+            "fieldHintGroup", "fieldHintText"
+        };
+
         private static int CheckObjectRefs(Object obj)
         {
             if (obj == null) return 1;
@@ -1772,6 +1780,7 @@ namespace LastSignal.Editor
                 enterChildren = false;
                 if (it.propertyType == SerializedPropertyType.ObjectReference && it.objectReferenceValue == null)
                 {
+                    if (obj is SurvivalHUD && OptionalLaterPhaseHudFields.Contains(it.name)) continue;
                     Debug.LogError($"[FAIL] Null serialized field '{it.name}' on '{obj.name}' ({obj.GetType().Name})!");
                     missing++;
                 }

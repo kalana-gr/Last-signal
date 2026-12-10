@@ -74,8 +74,11 @@ namespace LastSignal.Editor
             // 6. Activate all 5 combat encounters & spawn NavMesh-validated creatures
             ActivateAllEncounters(terrain, baseY, pfWolf, pfBear, pfWerewolf, pfZero);
 
-            // 7. Run Full Phase 7 + Regression Verification Audit
-            bool passed = VerifyPhase7(hud);
+            // 7. Wire AreaHintSystem onto World_MissionSystem
+            AreaHintSystem hintSys = WireAreaHints(hud);
+
+            // 8. Run Full Phase 7 + Phase 7.5 + Regression Verification Audit
+            bool passed = VerifyPhase7(hud, hintSys);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -189,51 +192,95 @@ namespace LastSignal.Editor
             if (prefabAsset != null)
             {
                 GameObject pfRoot = PrefabUtility.LoadPrefabContents(PlayerPrefabPath);
-                WirePlayerRoot(pfRoot, camRig: null, stoneMat);
+                WirePlayerRoot(pfRoot, camRig: null, stoneMat, recreateMounts: true);
                 PrefabUtility.SaveAsPrefabAsset(pfRoot, PlayerPrefabPath);
                 PrefabUtility.UnloadPrefabContents(pfRoot);
             }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.ImportAsset(PlayerPrefabPath, ImportAssetOptions.ForceUpdate);
 
             GameObject scenePlayer = GameObject.Find("PF_Player_Chris");
             if (scenePlayer != null)
             {
                 ThirdPersonCameraRig camRig = Camera.main != null ? Camera.main.GetComponent<ThirdPersonCameraRig>() : null;
-                WirePlayerRoot(scenePlayer, camRig, stoneMat);
+                WirePlayerRoot(scenePlayer, camRig, stoneMat, recreateMounts: false);
                 EditorUtility.SetDirty(scenePlayer);
             }
         }
 
-        private static void WirePlayerRoot(GameObject root, ThirdPersonCameraRig camRig, Material stoneMat)
+        private static void WirePlayerRoot(GameObject root, ThirdPersonCameraRig camRig, Material stoneMat, bool recreateMounts)
         {
             Transform model = root.transform.Find("Chris_Model") ?? root.transform;
             float normScale = Mathf.Max(0.01f, model.localScale.x);
 
             Transform rightHand = FindChildRecursive(model, "mixamorig:RightHand")?.transform ?? model;
 
-            // Remove old mounts if re-running idempotently
-            foreach (string oldName in new[] { "RightHand_PistolMount", "RightHand_RifleMount" })
+            GameObject pistolGo;
+            GameObject rifleGo;
+            Transform pistolMuzzle;
+            Transform rifleMuzzle;
+
+            if (recreateMounts)
             {
-                Transform old = rightHand.Find(oldName);
-                if (old != null) Object.DestroyImmediate(old.gameObject);
+                foreach (string oldName in new[] { "RightHand_PistolMount", "RightHand_RifleMount" })
+                {
+                    Transform old = rightHand.Find(oldName);
+                    if (old != null) Object.DestroyImmediate(old.gameObject);
+                }
+
+                pistolGo = MountWeaponFbx(
+                    rightHand, "RightHand_PistolMount", "Weapon_Pistol9mm", PistolFbxPath,
+                    new Vector3(-0.014f, 0.055f, 0.015f), Quaternion.Euler(0f, 90f, 90f), normScale,
+                    out pistolMuzzle, new Vector3(0f, 0.098f, 0.205f));
+
+                rifleGo = MountWeaponFbx(
+                    rightHand, "RightHand_RifleMount", "Weapon_HuntingRifle", RifleFbxPath,
+                    new Vector3(-0.018f, 0.060f, 0.012f), Quaternion.Euler(0f, 90f, 90f), normScale,
+                    out rifleMuzzle, new Vector3(0f, 0.088f, 0.740f));
+            }
+            else
+            {
+                pistolGo = FindChildRecursive(model, "Weapon_Pistol9mm");
+                rifleGo = FindChildRecursive(model, "Weapon_HuntingRifle");
+                if (pistolGo == null || rifleGo == null)
+                {
+                    pistolGo = pistolGo ?? MountWeaponFbx(
+                        rightHand, "RightHand_PistolMount", "Weapon_Pistol9mm", PistolFbxPath,
+                        new Vector3(-0.014f, 0.055f, 0.015f), Quaternion.Euler(0f, 90f, 90f), normScale,
+                        out pistolMuzzle, new Vector3(0f, 0.098f, 0.205f));
+                    rifleGo = rifleGo ?? MountWeaponFbx(
+                        rightHand, "RightHand_RifleMount", "Weapon_HuntingRifle", RifleFbxPath,
+                        new Vector3(-0.018f, 0.060f, 0.012f), Quaternion.Euler(0f, 90f, 90f), normScale,
+                        out rifleMuzzle, new Vector3(0f, 0.088f, 0.740f));
+                }
+                pistolMuzzle = pistolGo != null ? FindChildRecursive(pistolGo.transform, "MuzzlePoint")?.transform : null;
+                rifleMuzzle = rifleGo != null ? FindChildRecursive(rifleGo.transform, "MuzzlePoint")?.transform : null;
             }
 
-            GameObject pistolGo = MountWeaponFbx(
-                rightHand, "RightHand_PistolMount", "Weapon_Pistol9mm", PistolFbxPath,
-                new Vector3(-0.014f, 0.055f, 0.015f), Quaternion.Euler(0f, 90f, 90f), normScale,
-                out Transform pistolMuzzle, new Vector3(0f, 0.092f, 0.178f));
-
-            GameObject rifleGo = MountWeaponFbx(
-                rightHand, "RightHand_RifleMount", "Weapon_HuntingRifle", RifleFbxPath,
-                new Vector3(-0.018f, 0.060f, 0.012f), Quaternion.Euler(0f, 90f, 90f), normScale,
-                out Transform rifleMuzzle, new Vector3(0f, 0.084f, 0.788f));
-
             ChrisHandIKAndProps handProps = model.GetComponent<ChrisHandIKAndProps>() ?? model.gameObject.AddComponent<ChrisHandIKAndProps>();
-            handProps.WireFirearms(pistolGo, pistolMuzzle, rifleGo, rifleMuzzle);
+            SerializedObject hpSo = new SerializedObject(handProps);
+            hpSo.FindProperty("pistolModel").objectReferenceValue = pistolGo;
+            hpSo.FindProperty("pistolMuzzle").objectReferenceValue = pistolMuzzle;
+            hpSo.FindProperty("rifleModel").objectReferenceValue = rifleGo;
+            hpSo.FindProperty("rifleMuzzle").objectReferenceValue = rifleMuzzle;
+            if (camRig != null) hpSo.FindProperty("cameraRig").objectReferenceValue = camRig;
+            hpSo.ApplyModifiedPropertiesWithoutUndo();
+            if (!recreateMounts) PrefabUtility.RecordPrefabInstancePropertyModifications(handProps);
+            EditorUtility.SetDirty(handProps);
 
             ChrisThirdPersonController ctrl = root.GetComponent<ChrisThirdPersonController>();
             PlayerInventory inv = root.GetComponent<PlayerInventory>();
             PlayerHuntingController hunting = root.GetComponent<PlayerHuntingController>() ?? root.AddComponent<PlayerHuntingController>();
-            hunting.WireCombatLinks(ctrl, inv, camRig, handProps, stoneMat);
+            SerializedObject hSo = new SerializedObject(hunting);
+            hSo.FindProperty("controller").objectReferenceValue = ctrl;
+            hSo.FindProperty("inventory").objectReferenceValue = inv;
+            if (camRig != null) hSo.FindProperty("cameraRig").objectReferenceValue = camRig;
+            hSo.FindProperty("handProps").objectReferenceValue = handProps;
+            if (stoneMat != null) hSo.FindProperty("stoneMaterial").objectReferenceValue = stoneMat;
+            hSo.ApplyModifiedPropertiesWithoutUndo();
+            if (!recreateMounts) PrefabUtility.RecordPrefabInstancePropertyModifications(hunting);
+            EditorUtility.SetDirty(hunting);
         }
 
         private static GameObject MountWeaponFbx(
@@ -284,10 +331,16 @@ namespace LastSignal.Editor
             Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             Sprite whiteSprite = AssetDatabase.LoadAssetAtPath<Sprite>(WhiteSpritePath);
 
-            foreach (string oldName in new[] { "Damage_Vignette", "BossHealth_Panel", "Death_Overlay" })
+            foreach (string oldName in new[] { "Damage_Vignette", "BossHealth_Panel", "FieldHint_Panel", "Death_Overlay" })
             {
                 Transform old = canvasTr.Find(oldName);
                 if (old != null) Object.DestroyImmediate(old.gameObject);
+            }
+
+            Transform radTr = canvasTr.Find("Radiation_Warning");
+            if (radTr != null)
+            {
+                radTr.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -214f);
             }
 
             // A. Full-Screen Crimson Damage Vignette (top/bottom/left/right soft dark-red edge strips)
@@ -335,6 +388,30 @@ namespace LastSignal.Editor
             fillImg.type = Image.Type.Filled;
             fillImg.fillMethod = Image.FillMethod.Horizontal;
             fillImg.fillAmount = 1f;
+            bossPanel.SetActive(false);
+
+            // B2. Dark-Amber Field Hint Banner (below Discovery_Banner at y = -146)
+            GameObject hintPanel = MakePanel("FieldHint_Panel", canvasTr, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -146f), new Vector2(660f, 58f), new Color(0.06f, 0.07f, 0.09f, 0.88f), whiteSprite);
+            hintPanel.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 1f);
+            CanvasGroup hintCg = hintPanel.AddComponent<CanvasGroup>();
+            hintCg.alpha = 0f;
+            hintCg.blocksRaycasts = false;
+
+            GameObject hintAccent = MakePanel("AccentBar", hintPanel.transform, new Vector2(0f, 0f), new Vector2(0f, 1f),
+                Vector2.zero, new Vector2(4f, 0f), new Color(0.92f, 0.65f, 0.16f, 1f), whiteSprite);
+            hintAccent.GetComponent<RectTransform>().pivot = new Vector2(0f, 0.5f);
+
+            GameObject hintTag = MakePanel("TagPill", hintPanel.transform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(14f, 0f), new Vector2(56f, 22f), new Color(0.24f, 0.18f, 0.08f, 0.95f), whiteSprite);
+            hintTag.GetComponent<RectTransform>().pivot = new Vector2(0f, 0.5f);
+            Text hintTagTxt = MakeText("TagText", hintTag.transform, font, "[HINT]", 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.96f, 0.78f, 0.30f, 1f));
+            Stretch(hintTagTxt.rectTransform);
+
+            Text hintTxt = MakeText("HintText", hintPanel.transform, font, "", 13, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.96f, 0.92f, 0.82f, 1f));
+            RectTransform htRt = hintTxt.rectTransform;
+            htRt.anchorMin = new Vector2(0f, 0f); htRt.anchorMax = new Vector2(1f, 1f);
+            htRt.offsetMin = new Vector2(82f, 6f); htRt.offsetMax = new Vector2(-16f, -6f);
 
             // C. "SIGNAL LOST" Death & Checkpoint Respawn Overlay
             GameObject deathOv = MakePanel("Death_Overlay", canvasTr, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
@@ -373,6 +450,8 @@ namespace LastSignal.Editor
             hudSo.FindProperty("bossNameText").objectReferenceValue = bossName;
             hudSo.FindProperty("bossHealthFill").objectReferenceValue = fillImg;
             hudSo.FindProperty("bossHealthValueText").objectReferenceValue = bossVal;
+            hudSo.FindProperty("fieldHintGroup").objectReferenceValue = hintCg;
+            hudSo.FindProperty("fieldHintText").objectReferenceValue = hintTxt;
             hudSo.FindProperty("damageVignetteGroup").objectReferenceValue = vigCg;
             hudSo.FindProperty("deathOverlay").objectReferenceValue = deathOv;
             hudSo.FindProperty("deathSubtitleText").objectReferenceValue = dSub;
@@ -651,7 +730,14 @@ namespace LastSignal.Editor
                 inst.transform.SetPositionAndRotation(finalPos, hook.transform.rotation * Quaternion.Euler(0f, 180f, 0f));
 
                 CreatureAI ai = inst.GetComponent<CreatureAI>();
-                if (ai != null) list.Add(ai);
+                if (ai != null)
+                {
+                    SerializedObject aiSo = new SerializedObject(ai);
+                    aiSo.FindProperty("encounterHook").objectReferenceValue = hook;
+                    aiSo.ApplyModifiedPropertiesWithoutUndo();
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(ai);
+                    list.Add(ai);
+                }
                 EditorUtility.SetDirty(inst);
             }
 
@@ -669,14 +755,45 @@ namespace LastSignal.Editor
         }
 
         // ======================================================================
-        // 6. FULL PHASE 7 + REGRESSION VERIFICATION AUDIT
+        // 5.5 WIRE CONTEXTUAL AREA HINT SYSTEM (23 DISCOVERY ZONES)
         // ======================================================================
-        private static bool VerifyPhase7(SurvivalHUD hud)
+        private static AreaHintSystem WireAreaHints(SurvivalHUD hud)
         {
-            Debug.Log("=== [LAST SIGNAL] Phase 7 Firearms, Creatures & Active Encounters Audit ===");
+            GameObject missionRoot = GameObject.Find("World_MissionSystem");
+            if (missionRoot == null) missionRoot = new GameObject("World_MissionSystem");
+
+            AreaHintSystem hintSys = missionRoot.GetComponent<AreaHintSystem>() ?? missionRoot.AddComponent<AreaHintSystem>();
+            GameObject player = GameObject.Find("PF_Player_Chris");
+            PlayerInventory inv = player != null ? player.GetComponent<PlayerInventory>() : null;
+            PlayerSurvivalSystem surv = player != null ? player.GetComponent<PlayerSurvivalSystem>() : null;
+            MissionManager mgr = missionRoot.GetComponent<MissionManager>();
+            DiscoveryZone[] zones = Object.FindObjectsByType<DiscoveryZone>();
+
+            SerializedObject so = new SerializedObject(hintSys);
+            so.FindProperty("playerInventory").objectReferenceValue = inv;
+            so.FindProperty("survivalSystem").objectReferenceValue = surv;
+            so.FindProperty("missionManager").objectReferenceValue = mgr;
+            so.FindProperty("survivalHUD").objectReferenceValue = hud;
+            SerializedProperty dzProp = so.FindProperty("allDiscoveryZones");
+            dzProp.arraySize = zones.Length;
+            for (int i = 0; i < zones.Length; i++)
+            {
+                dzProp.GetArrayElementAtIndex(i).objectReferenceValue = zones[i];
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(hintSys);
+            return hintSys;
+        }
+
+        // ======================================================================
+        // 6. FULL PHASE 7 + 7.5 + REGRESSION VERIFICATION AUDIT
+        // ======================================================================
+        private static bool VerifyPhase7(SurvivalHUD hud, AreaHintSystem hintSys)
+        {
+            Debug.Log("=== [LAST SIGNAL] Phase 7 / 7.5 Firearms, Creatures, Hints & Encounters Audit ===");
             int fails = 0;
 
-            // 1. Verify Chris Firearms & Combat Wiring
+            // 1. Verify Chris Firearms, Combat Rig, Right-Hand Mirrored Slash & Layer 2 IK
             GameObject player = GameObject.Find("PF_Player_Chris");
             ChrisHandIKAndProps handProps = player != null ? player.GetComponentInChildren<ChrisHandIKAndProps>(true) : null;
             PlayerHuntingController hunting = player != null ? player.GetComponent<PlayerHuntingController>() : null;
@@ -685,29 +802,57 @@ namespace LastSignal.Editor
             GameObject flashGo = player != null ? FindChildRecursive(player.transform, "Tool_Flashlight") : null;
             GameObject knifeGo = player != null ? FindChildRecursive(player.transform, "Weapon_SurvivalKnife") : null;
 
-            bool playerOk = handProps != null && hunting != null && pistolGo != null && rifleGo != null && flashGo != null && knifeGo != null;
-            int hudMissing = CheckNullRefs(hud);
-            if (playerOk && hudMissing == 0)
+            bool handPropsWired = false;
+            if (handProps != null)
             {
-                Debug.Log("[PASS] Player combat rig wired: Knife [1], Pistol9mm [2], HuntingRifle [3], Flashlight [F], 0 null HUD refs.");
+                SerializedObject hpSo = new SerializedObject(handProps);
+                handPropsWired = hpSo.FindProperty("knifeModel").objectReferenceValue != null
+                              && hpSo.FindProperty("pistolModel").objectReferenceValue != null
+                              && hpSo.FindProperty("rifleModel").objectReferenceValue != null
+                              && hpSo.FindProperty("pistolMuzzle").objectReferenceValue != null
+                              && hpSo.FindProperty("rifleMuzzle").objectReferenceValue != null
+                              && hpSo.FindProperty("flashlightModel").objectReferenceValue != null;
+            }
+
+            AnimatorController chrisAc = AssetDatabase.LoadAssetAtPath<AnimatorController>(SetupChrisCharacter.ChrisControllerPath);
+            bool meleeMirrorOk = false;
+            bool chrisLayersOk = chrisAc != null && chrisAc.layers.Length >= 3 && chrisAc.layers[1].iKPass && chrisAc.layers[2].iKPass;
+            if (chrisAc != null && chrisAc.layers.Length > 0)
+            {
+                foreach (ChildAnimatorState cs in chrisAc.layers[0].stateMachine.states)
+                {
+                    if (cs.state.name == "AttackMelee") meleeMirrorOk = cs.state.mirror;
+                }
+            }
+
+            bool playerOk = handPropsWired && hunting != null && pistolGo != null && rifleGo != null && flashGo != null && knifeGo != null && meleeMirrorOk && chrisLayersOk;
+            int hudMissing = CheckNullRefs(hud);
+            int hintMissing = CheckNullRefs(hintSys);
+            GameObject bossPanelGo = GameObject.Find("UI_SurvivalHUD")?.transform.Find("BossHealth_Panel")?.gameObject;
+            bool bossHiddenAtRest = bossPanelGo != null && !bossPanelGo.activeSelf;
+
+            if (playerOk && hudMissing == 0 && hintMissing == 0 && bossHiddenAtRest)
+            {
+                Debug.Log("[PASS] Player combat rig wired: Knife [1] (AttackMelee.mirror=True), Pistol9mm [2], HuntingRifle [3], RightArm IK Layer 2 active, BossBar hidden at rest, 0 null HUD/Hint refs.");
             }
             else
             {
-                Debug.LogError($"[FAIL] Player/HUD wiring failed: playerOk={playerOk}, hudMissing={hudMissing}");
+                Debug.LogError($"[FAIL] Player/HUD wiring failed: handPropsWired={handPropsWired}, meleeMirror={meleeMirrorOk}, chrisLayers={chrisLayersOk}, hudMissing={hudMissing}, hintMissing={hintMissing}, bossHidden={bossHiddenAtRest}");
                 fails++;
             }
 
-            // 2. Verify all 4 Creature Rigs, Avatars, Animator Controllers & zero MeshColliders
+            // 2. Verify all 4 Creature Rigs, Avatars, Valid Walk/Run Clips, Wolf Death Drop & Zero MeshColliders
             bool wolfOk = VerifyCreatureAsset(SetupCreaturesAndAnimators.WolfPrefabPath, SetupCreaturesAndAnimators.WolfControllerPath, requireHuman: false, minClips: 7, "AbnormalWolf");
             bool bearOk = VerifyCreatureAsset(SetupCreaturesAndAnimators.BearPrefabPath, SetupCreaturesAndAnimators.BearControllerPath, requireHuman: true, minClips: 7, "MutatedBear");
             bool wereOk = VerifyCreatureAsset(SetupCreaturesAndAnimators.WerewolfPrefabPath, SetupCreaturesAndAnimators.WerewolfControllerPath, requireHuman: true, minClips: 7, "Werewolf");
             bool zeroOk = VerifyCreatureAsset(SetupCreaturesAndAnimators.SubjectZeroPrefabPath, SetupCreaturesAndAnimators.SubjectZeroControllerPath, requireHuman: true, minClips: 8, "SubjectZero");
-            if (!(wolfOk && bearOk && wereOk && zeroOk)) fails++;
+            bool wolfDeathGroundedOk = VerifyWolfDeathLowersHips();
+            if (!(wolfOk && bearOk && wereOk && zeroOk && wolfDeathGroundedOk)) fails++;
 
-            // 3. Verify all 5 Active Encounters & 6 Enemies 100% on World_NavMesh + Zero "Husk Reaver"
+            // 3. Verify all 5 Active Encounters & 6 Enemies 100% on World_NavMesh + Non-Null EncounterHook + Zero "Husk Reaver"
             EncounterZoneHook[] hooks = Object.FindObjectsByType<EncounterZoneHook>();
             CreatureAI[] enemies = Object.FindObjectsByType<CreatureAI>();
-            int activeHooks = 0, offNavEnemies = 0;
+            int activeHooks = 0, offNavEnemies = 0, nullHooks = 0;
             bool werewolfTitleOk = false;
 
             foreach (EncounterZoneHook h in hooks)
@@ -717,6 +862,7 @@ namespace LastSignal.Editor
             }
             foreach (CreatureAI e in enemies)
             {
+                if (e.EncounterHook == null) nullHooks++;
                 if (!NavMesh.SamplePosition(e.transform.position, out _, 1.5f, NavMesh.AllAreas)) offNavEnemies++;
                 if (e.GetComponentInChildren<MeshCollider>(true) != null)
                 {
@@ -725,13 +871,13 @@ namespace LastSignal.Editor
                 }
             }
 
-            if (activeHooks == 5 && enemies.Length == 6 && offNavEnemies == 0 && werewolfTitleOk)
+            if (activeHooks == 5 && enemies.Length == 6 && offNavEnemies == 0 && nullHooks == 0 && werewolfTitleOk)
             {
-                Debug.Log($"[PASS] All 5 Encounters active (requireCombatClear=True, Werewolf—SS Horizon), 6 enemies spawned, 0 off-NavMesh.");
+                Debug.Log($"[PASS] All 5 Encounters active (requireCombatClear=True, Werewolf—SS Horizon), 6 enemies spawned, 0 null encounterHooks, 0 off-NavMesh.");
             }
             else
             {
-                Debug.LogError($"[FAIL] Encounters/Enemies failed: activeHooks={activeHooks}/5, enemies={enemies.Length}/6, offNav={offNavEnemies}, werewolfTitle={werewolfTitleOk}");
+                Debug.LogError($"[FAIL] Encounters/Enemies failed: activeHooks={activeHooks}/5, enemies={enemies.Length}/6, offNav={offNavEnemies}, nullHooks={nullHooks}, werewolfTitle={werewolfTitleOk}");
                 fails++;
             }
 
@@ -770,7 +916,7 @@ namespace LastSignal.Editor
                     if (m == null || m.shader == null || m.shader.name.Contains("Error")) badShaders++;
                 }
             }
-            if (badShaders == 0) Debug.Log("[PASS] Zero pink/error shaders across Phase 7 scene.");
+            if (badShaders == 0) Debug.Log("[PASS] Zero pink/error shaders across Phase 7 / 7.5 scene.");
             else { Debug.LogError($"[FAIL] Found {badShaders} pink/error material(s)!"); fails++; }
 
             if (fails == 0)
@@ -778,6 +924,34 @@ namespace LastSignal.Editor
                 Debug.Log("[LAST SIGNAL] ALL PHASE 7 VERIFICATIONS PASSED.");
                 return true;
             }
+            return false;
+        }
+
+        private static bool VerifyWolfDeathLowersHips()
+        {
+            foreach (Object o in AssetDatabase.LoadAllAssetsAtPath("Assets/_Project/Characters/Creatures/wolf/Wolf_Animated.fbx"))
+            {
+                if (o is AnimationClip c && c.name == "Death")
+                {
+                    foreach (EditorCurveBinding b in AnimationUtility.GetCurveBindings(c))
+                    {
+                        if (b.path.EndsWith("Hips") && b.propertyName == "m_LocalPosition.z")
+                        {
+                            AnimationCurve crv = AnimationUtility.GetEditorCurve(c, b);
+                            float startZ = crv.Evaluate(0f);
+                            float endZ = crv.Evaluate(c.length);
+                            if (endZ < startZ - 0.15f)
+                            {
+                                Debug.Log($"[PASS] Wolf Death Hips drops cleanly downward (Z={startZ:F3} -> {endZ:F3}).");
+                                return true;
+                            }
+                            Debug.LogError($"[FAIL] Wolf Death Hips floats upward/unchanged (Z={startZ:F3} -> {endZ:F3})!");
+                            return false;
+                        }
+                    }
+                }
+            }
+            Debug.LogError("[FAIL] Could not verify Wolf Death Hips position curve!");
             return false;
         }
 
@@ -796,13 +970,25 @@ namespace LastSignal.Editor
             bool noMeshCol = pf.GetComponentInChildren<MeshCollider>(true) == null;
             int clipCount = ac.animationClips != null ? ac.animationClips.Length : 0;
 
-            if (avatarOk && noMeshCol && clipCount >= minClips)
+            bool locoOk = false;
+            foreach (ChildAnimatorState cs in ac.layers[0].stateMachine.states)
             {
-                Debug.Log($"[PASS] {label} Rig OK (Human={requireHuman}, ValidAvatar=True, Clips={clipCount}, ApplyRootMotion={anim.applyRootMotion}).");
+                if (cs.state.name == "Locomotion" && cs.state.motion is BlendTree bt && bt.children.Length >= 3)
+                {
+                    AnimationClip c0 = bt.children[0].motion as AnimationClip;
+                    AnimationClip c1 = bt.children[1].motion as AnimationClip;
+                    AnimationClip c2 = bt.children[2].motion as AnimationClip;
+                    locoOk = c0 != null && c1 != null && c2 != null && c0.isLooping && c1.isLooping && c2.isLooping;
+                }
+            }
+
+            if (avatarOk && noMeshCol && clipCount >= minClips && locoOk)
+            {
+                Debug.Log($"[PASS] {label} Rig & Locomotion OK (Human={requireHuman}, ValidAvatar=True, LoopIdleWalkRun=True, Clips={clipCount}, ApplyRootMotion={anim.applyRootMotion}).");
                 return true;
             }
 
-            Debug.LogError($"[FAIL] {label}: avatarOk={avatarOk}, noMeshCol={noMeshCol}, clips={clipCount}/{minClips}");
+            Debug.LogError($"[FAIL] {label}: avatarOk={avatarOk}, noMeshCol={noMeshCol}, locoOk={locoOk}, clips={clipCount}/{minClips}");
             return false;
         }
 
